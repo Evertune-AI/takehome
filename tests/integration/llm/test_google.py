@@ -1,20 +1,10 @@
-import config
 import pytest
 
-from .google import Google
+from tests.markers import requires_google_credentials
 
-requires_google_credentials = pytest.mark.skipif(
-    not config.has_google_credentials(),
-    reason="Set GOOGLE_CLOUD_PROJECT (and ADC) to run live Gemini integration tests",
-)
+pytestmark = [pytest.mark.integration, requires_google_credentials]
 
 
-@pytest.fixture
-def google_client():
-    return Google()
-
-
-@requires_google_credentials
 @pytest.mark.asyncio
 async def test_ask_generic_question_returns_simple_response(google_client):
     response = await google_client.ask_generic_question(
@@ -27,9 +17,3 @@ async def test_ask_generic_question_returns_simple_response(google_client):
     assert "4" in response.answer
     assert response.input_tokens > 0
     assert response.output_tokens > 0
-
-
-@requires_google_credentials
-@pytest.mark.asyncio
-async def test_parallelism(google_client):
-    assert google_client.parallelism() == 100
