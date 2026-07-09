@@ -1,0 +1,24 @@
+{
+  "phase": "sequential",
+  "model": "gemini-2.5-flash",
+  "timestamp": "20260708T075107Z",
+  "stats": {
+    "concurrency": 1,
+    "total_requests": 100,
+    "successful_requests": 100,
+    "failed_requests": 0,
+    "success_rate": 1.0,
+    "wall_clock_seconds": 58.5569274580339,
+    "mean_latency": 0.5855608341773041,
+    "median_latency": 0.5238451250479557,
+    "p95_latency": 0.922568554803729,
+    "p99_latency": 1.369065996786814,
+    "min_latency": 0.36333633307367563,
+    "max_latency": 1.669002708978951,
+    "throughput": 1.7077398753830995,
+    "mean_token_processing_rate": 45.007718684948166,
+    "mean_input_tokens": 16,
+    "mean_output_tokens": 24.82,
+    "error_buckets": {}
+  }
+}

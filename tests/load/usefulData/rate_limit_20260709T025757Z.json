@@ -1,0 +1,194 @@
+{
+  "phase": "rate_limit",
+  "model": "gemini-2.5-flash",
+  "timestamp": "20260709T025757Z",
+  "baseline_p95": 0.92,
+  "failure_criteria": "rate_limit",
+  "initial_guess": 5000,
+  "discovered_limit": 2421,
+  "history": [
+    {
+      "step": "bracket",
+      "concurrency": 5000,
+      "failed": true,
+      "stats": {
+        "concurrency": 5000,
+        "total_requests": 5000,
+        "successful_requests": 4998,
+        "failed_requests": 2,
+        "success_rate": 0.9996,
+        "wall_clock_seconds": 71.80290212505497,
+        "mean_latency": 32.463550146833455,
+        "median_latency": 32.364023291971534,
+        "p95_latency": 60.41921972260461,
+        "p99_latency": 61.867469057863346,
+        "min_latency": 3.0432456249836832,
+        "max_latency": 69.26014162495267,
+        "throughput": 69.60721436154867,
+        "mean_token_processing_rate": 1.3142429562547073,
+        "mean_input_tokens": 16,
+        "mean_output_tokens": 24.54561824729892,
+        "error_buckets": {
+          "rate_limit": 2
+        }
+      }
+    },
+    {
+      "step": "bracket",
+      "concurrency": 2500,
+      "failed": true,
+      "stats": {
+        "concurrency": 2500,
+        "total_requests": 2500,
+        "successful_requests": 2498,
+        "failed_requests": 2,
+        "success_rate": 0.9992,
+        "wall_clock_seconds": 36.76985949999653,
+        "mean_latency": 16.37164644368631,
+        "median_latency": 16.441330208501313,
+        "p95_latency": 29.609627883299254,
+        "p99_latency": 30.218590568390205,
+        "min_latency": 1.5957132499897853,
+        "max_latency": 35.76163670793176,
+        "throughput": 67.93607682945418,
+        "mean_token_processing_rate": 2.6295916674785085,
+        "mean_input_tokens": 16,
+        "mean_output_tokens": 24.376301040832665,
+        "error_buckets": {
+          "rate_limit": 1,
+          "other": 1
+        }
+      }
+    },
+    {
+      "step": "bracket",
+      "concurrency": 1250,
+      "failed": false,
+      "stats": {
+        "concurrency": 1250,
+        "total_requests": 1250,
+        "successful_requests": 1250,
+        "failed_requests": 0,
+        "success_rate": 1.0,
+        "wall_clock_seconds": 21.110595209058374,
+        "mean_latency": 7.479629791535809,
+        "median_latency": 7.408578978502192,
+        "p95_latency": 13.28798576038098,
+        "p99_latency": 13.659961583357072,
+        "min_latency": 1.0153401250718161,
+        "max_latency": 20.567565207951702,
+        "throughput": 59.21197330635357,
+        "mean_token_processing_rate": 5.384026757213098,
+        "mean_input_tokens": 16,
+        "mean_output_tokens": 24.7768,
+        "error_buckets": {}
+      }
+    },
+    {
+      "step": "binary_search",
+      "concurrency": 1875,
+      "low": 1250,
+      "high": 2500,
+      "failed": false,
+      "stats": {
+        "concurrency": 1875,
+        "total_requests": 1875,
+        "successful_requests": 1875,
+        "failed_requests": 0,
+        "success_rate": 1.0,
+        "wall_clock_seconds": 27.560840375022963,
+        "mean_latency": 11.380603555132511,
+        "median_latency": 11.309444000013173,
+        "p95_latency": 20.25281987503404,
+        "p99_latency": 20.693147145574912,
+        "min_latency": 1.3589285840280354,
+        "max_latency": 26.689802999957465,
+        "throughput": 68.03130726373716,
+        "mean_token_processing_rate": 3.60636842027411,
+        "mean_input_tokens": 16,
+        "mean_output_tokens": 24.792,
+        "error_buckets": {}
+      }
+    },
+    {
+      "step": "binary_search",
+      "concurrency": 2187,
+      "low": 1875,
+      "high": 2500,
+      "failed": false,
+      "stats": {
+        "concurrency": 2187,
+        "total_requests": 2187,
+        "successful_requests": 2187,
+        "failed_requests": 0,
+        "success_rate": 1.0,
+        "wall_clock_seconds": 32.48357250005938,
+        "mean_latency": 13.305348158627972,
+        "median_latency": 13.569545042002574,
+        "p95_latency": 23.63411673750961,
+        "p99_latency": 24.869857524405234,
+        "min_latency": 1.4123248750111088,
+        "max_latency": 31.55935270804912,
+        "throughput": 67.32633856685567,
+        "mean_token_processing_rate": 3.14649818580898,
+        "mean_input_tokens": 16,
+        "mean_output_tokens": 24.653406492912666,
+        "error_buckets": {}
+      }
+    },
+    {
+      "step": "binary_search",
+      "concurrency": 2343,
+      "low": 2187,
+      "high": 2500,
+      "failed": false,
+      "stats": {
+        "concurrency": 2343,
+        "total_requests": 2343,
+        "successful_requests": 2342,
+        "failed_requests": 1,
+        "success_rate": 0.9995731967562953,
+        "wall_clock_seconds": 34.21720249997452,
+        "mean_latency": 14.141939082649202,
+        "median_latency": 13.913861625012942,
+        "p95_latency": 26.36565983310575,
+        "p99_latency": 27.092334372983313,
+        "min_latency": 1.45249550009612,
+        "max_latency": 33.27448041597381,
+        "throughput": 68.44510447637396,
+        "mean_token_processing_rate": 3.0357909086635457,
+        "mean_input_tokens": 16,
+        "mean_output_tokens": 24.527754056362085,
+        "error_buckets": {
+          "other": 1
+        }
+      }
+    },
+    {
+      "step": "binary_search",
+      "concurrency": 2421,
+      "low": 2343,
+      "high": 2500,
+      "failed": false,
+      "stats": {
+        "concurrency": 2421,
+        "total_requests": 2421,
+        "successful_requests": 2421,
+        "failed_requests": 0,
+        "success_rate": 1.0,
+        "wall_clock_seconds": 33.938920041080564,
+        "mean_latency": 13.709787818900146,
+        "median_latency": 13.861419624998234,
+        "p95_latency": 24.94650304201059,
+        "p99_latency": 26.077224958455197,
+        "min_latency": 1.4818805829854682,
+        "max_latency": 32.95244745898526,
+        "throughput": 71.33403175674293,
+        "mean_token_processing_rate": 2.9559464443982977,
+        "mean_input_tokens": 16,
+        "mean_output_tokens": 24.643122676579925,
+        "error_buckets": {}
+      }
+    }
+  ]
+}

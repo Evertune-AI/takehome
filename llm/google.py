@@ -1,14 +1,10 @@
 from config import GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_LOCATION, GOOGLE_MODEL, GOOGLE_GENAI_USE_VERTEXAI
 from google import genai
 from google.genai.types import (
-    Candidate,
-    Content,
     FinishReason,
     GenerateContentConfig,
     GenerateContentResponse,
-    GenerateContentResponsePromptFeedback,
     HttpOptions,
-    Part,
     ThinkingConfig,
 )
 
@@ -127,7 +123,7 @@ class Google(LLM):
         self.__model = GOOGLE_MODEL
 
     def parallelism(self):
-        return 100  # TODO: Find the correct value and properly structure this for rate limiting.
+        return 750
 
     async def ask_generic_question(self, system_prompt: str, question: str, temperature: float) -> LLM.SimpleResponse:
         response = await self.__client.aio.models.generate_content(
