@@ -22,5 +22,3 @@ We're less interested in a "completed checklist" and more interested in what you
 - Anything you discovered about this model — quirks, failure modes, parameters that mattered, things that surprised you compared to other LLMs you've used.
 - Decisions you made and the tradeoffs behind them. If you tried something that didn't work, that's worth including too.
 - What you'd want to do next if this were going to production, and what you'd want to know before getting there.
-
-asf

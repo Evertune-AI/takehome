@@ -9,6 +9,7 @@ from google.genai.types import (
     GenerateContentResponsePromptFeedback,
     HttpOptions,
     Part,
+    ThinkingConfig,
 )
 
 from .llm import LLM
@@ -135,7 +136,7 @@ class Google(LLM):
             config=GenerateContentConfig(
                 system_instruction=system_prompt,
                 temperature=temperature,
-                thinking_budget=_THINKING_BUDGET,
+                thinking_config=ThinkingConfig(thinking_budget=_THINKING_BUDGET),
             ),
         )
 
