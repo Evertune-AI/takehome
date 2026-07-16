@@ -1,4 +1,6 @@
 
+import os
+
 from google import genai
 from google.genai import types
 
@@ -6,8 +8,12 @@ from llm import LLM
 
 class Gemini(LLM):
     def __init__(self):
-        self.__client = genai.Client(vertexai=True, project='evertune-tests', location='us-central1') # todo check on location?
-        self.__model = 'gemini-2.5-flash'
+        self.__client = genai.Client(
+            vertexai=True,
+            project=os.environ["GOOGLE_CLOUD_PROJECT"],
+            location=os.getenv("GOOGLE_CLOUD_LOCATION", "global"),
+        )
+        self.__model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 
     def parallelism(self):
         return 100
