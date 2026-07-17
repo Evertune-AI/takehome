@@ -12,7 +12,16 @@ class Together(LLM):
     def parallelism(self):
         return 100
 
-    async def ask_generic_question(self, system_prompt: str, question: str, temperature: float) -> LLM.SimpleResponse:
+    async def ask_generic_question(
+        self,
+        system_prompt: str,
+        question: str,
+        temperature: float,
+        options: LLM.GenerationOptions | None = None,
+    ) -> LLM.SimpleResponse:
+        options = options or LLM.GenerationOptions()
+        if options.thinking_budget is not None:
+            raise ValueError("thinking_budget is only supported by the Gemini provider")
         response = await self.__client.chat.completions.create(
             model=self.__model,
             messages=[
@@ -21,10 +30,13 @@ class Together(LLM):
             ],
             logprobs=1,
             temperature=temperature,
+            max_tokens=options.max_output_tokens,
         )
 
         return LLM.SimpleResponse(
             answer=response.choices[0].message.content,
             input_tokens=response.usage.prompt_tokens,
             output_tokens=response.usage.completion_tokens,
+            candidate_tokens=response.usage.completion_tokens,
+            finish_reason=response.choices[0].finish_reason,
         )
