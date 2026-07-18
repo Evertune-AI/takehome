@@ -14,10 +14,16 @@ def _requires_together():
     return Together()
 
 
+def _requires_gemini():
+    if not os.getenv("GOOGLE_CLOUD_PROJECT"):
+        pytest.skip("GOOGLE_CLOUD_PROJECT not set")
+    return Gemini()
+
+
 @pytest.mark.parametrize(
     "make_provider",
     [
-        pytest.param(Gemini, id="gemini"),
+        pytest.param(_requires_gemini, id="gemini"),
         pytest.param(_requires_together, id="together"),
     ],
 )
