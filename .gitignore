@@ -9,6 +9,7 @@ __pycache__/
 # Secrets / Configuration
 .secrets
 .env
+load_results/
 
 # IDEA
 .idea/
