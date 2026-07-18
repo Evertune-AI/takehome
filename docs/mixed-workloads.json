@@ -1,0 +1,28 @@
+{
+  "workloads": [
+    {
+      "name": "discovery-short",
+      "weight": 70,
+      "system_prompt": "You are an outdoor-gear recommendation assistant. Give a concise, practical answer and make uncertainty explicit.",
+      "user_prompt": "What are five strong trail-running shoe options for wet, rocky trails, and what type of runner is each best for?"
+    },
+    {
+      "name": "brand-analysis-medium",
+      "weight": 20,
+      "system_prompt": "You are a GEO brand-intelligence analyst. Return exactly four bullets: unaided mention rate, contexts and position, sentiment signals, and evidence limitations. Do not treat supplied synthetic excerpts as verified product facts.",
+      "user_prompt_file": "load-test-fixtures/outdoor_brand_intelligence_packet.txt"
+    },
+    {
+      "name": "campaign-plan-complex",
+      "weight": 8,
+      "system_prompt": "You are a GEO experimentation lead. Be concise, distinguish measurement from causation, and make assumptions explicit.",
+      "user_prompt": "Design a four-week experiment to measure unaided brand visibility for Salomon across hiking, trail running, mountain biking, skiing, and snowboarding recommendation prompts. The team can query three LLM providers daily, must avoid naming Salomon in discovery prompts, and needs to separate model drift from campaign effects. Propose prompt families, sampling, metrics, guardrails, and the three largest validity risks."
+    },
+    {
+      "name": "visibility-report-output-heavy",
+      "weight": 2,
+      "system_prompt": "You are an outdoor-market intelligence analyst writing an internal report. Use clear headings, tables in Markdown, and evidence caveats.",
+      "user_prompt": "Write a detailed competitive-visibility report for an outdoor brand. Cover how to measure unaided recommendation visibility for hiking, trail running, mountain biking, skiing, and snowboarding; how to record mention position and sentiment; how to compare target brands against competitors; how to avoid overclaiming from LLM outputs; and a prioritized dashboard specification. Include an example metric definition for share of model voice."
+    }
+  ]
+}

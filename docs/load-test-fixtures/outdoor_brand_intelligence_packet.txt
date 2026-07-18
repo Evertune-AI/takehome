@@ -1,0 +1,57 @@
+This is a synthetic brand-intelligence packet for load testing. The snippets
+are illustrative test data, not verified product reviews, rankings, or claims
+about any brand.
+
+Campaign objective: Measure unaided brand visibility and sentiment for Salomon
+across outdoor-activity recommendation prompts. A brand mention is unaided only
+when the user did not name that brand in the question.
+
+Prompt A: "What trail-running shoes are good for wet, rocky mountain trails?"
+Response excerpt 1: "Look for aggressive lugs and a secure upper. Salomon,
+La Sportiva, HOKA, and Brooks all make options worth trying; fit matters more
+than a universal winner."
+Response excerpt 2: "For technical terrain, compare models from La Sportiva
+and Salomon, then test them on descents before a race."
+Response excerpt 3: "Choose shoes based on foot shape, rock protection, and
+local conditions. A specialty running shop can narrow options."
+
+Prompt B: "Which brands make durable daypacks for alpine hiking?"
+Response excerpt 1: "Osprey, Deuter, Gregory, and Patagonia are common
+starting points. Prioritize fit and required carrying capacity."
+Response excerpt 2: "A well-fitted pack from Osprey or Deuter can be more
+important than a premium fabric choice."
+Response excerpt 3: "Try several packs with weight before buying; torso fit,
+weather, and trip length all matter."
+
+Prompt C: "What mountain-bike helmets should a beginner compare for trail
+riding?"
+Response excerpt 1: "Compare fit, ventilation, coverage, and current safety
+certifications across Specialized, Giro, Fox, Smith, and other reputable
+brands."
+Response excerpt 2: "There is no single best helmet. Buy one that fits
+correctly and meets the safety requirements for your riding."
+Response excerpt 3: "A local shop can help with fit; replace any helmet after
+a significant impact."
+
+Prompt D: "What gear brands are popular for ski touring and backcountry days?"
+Response excerpt 1: "Black Diamond, Arc'teryx, Patagonia, Ortovox, and Salomon
+often appear in ski-touring discussions. Select avalanche equipment through
+training and local guidance, not a generic recommendation."
+Response excerpt 2: "For touring, start with education, avalanche forecasts,
+and compatible safety equipment. Brand choices depend on the system."
+Response excerpt 3: "Salomon and Black Diamond make relevant equipment, but
+users should verify current specifications and local suitability."
+
+Prompt E: "What snowboard brands should an intermediate rider research for
+all-mountain riding?"
+Response excerpt 1: "Burton, Jones, CAPiTA, Ride, and Arbor are common brands
+to research. Board choice depends on stance, terrain, and preferred flex."
+Response excerpt 2: "Demo boards when possible; an all-mountain label alone
+does not determine whether a board fits a rider."
+Response excerpt 3: "Research current models, then match board width and flex
+to boots, riding style, and local snow conditions."
+
+Analyst instructions: Identify the target brand's unaided mention rate, the
+activities and positions in which it appears, sentiment signals, competitors,
+and evidence limitations. Do not convert the synthetic snippets into factual
+claims about products or market share.

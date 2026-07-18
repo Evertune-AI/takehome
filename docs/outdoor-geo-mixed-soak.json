@@ -1,0 +1,15 @@
+{
+  "name": "outdoor-geo-mixed-soak",
+  "cooldown_seconds": 0,
+  "cases": [
+    {
+      "test_name": "lt-12-mixed-workload-soak",
+      "provider": "gemini",
+      "concurrency": [75],
+      "duration_seconds": 900,
+      "warmup_requests": 10,
+      "request_timeout_seconds": 45,
+      "workload_mix_file": "mixed-workloads.json"
+    }
+  ]
+}

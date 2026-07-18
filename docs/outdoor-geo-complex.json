@@ -1,0 +1,22 @@
+{
+  "name": "outdoor-geo-complex",
+  "cooldown_seconds": 10,
+  "cases": [
+    {
+      "test_name": "lt-04-capacity",
+      "provider": "gemini",
+      "concurrency": [25, 50, 100],
+      "duration_seconds": 120,
+      "system_prompt": "You are an outdoor-gear recommendation assistant. Give a concise, practical answer and make uncertainty explicit.",
+      "user_prompt": "What are five strong trail-running shoe options for wet, rocky trails, and what type of runner is each best for?"
+    },
+    {
+      "test_name": "lt-09-burst",
+      "provider": "gemini",
+      "concurrency": [50],
+      "duration_seconds": 60,
+      "system_prompt": "You are an outdoor-gear recommendation assistant. Give a concise, practical answer and make uncertainty explicit.",
+      "user_prompt": "What are five strong trail-running shoe options for wet, rocky trails, and what type of runner is each best for?"
+    }
+  ]
+}

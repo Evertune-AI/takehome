@@ -1,0 +1,54 @@
+{
+  "name": "outdoor-geo-pilot",
+  "cooldown_seconds": 10,
+  "cases": [
+    {
+      "test_name": "lt-01-smoke",
+      "provider": "gemini",
+      "concurrency": [1],
+      "duration_seconds": 30,
+      "system_prompt": "You are an outdoor-gear recommendation assistant. Give a concise, practical answer and make uncertainty explicit.",
+      "user_prompt": "What are five strong trail-running shoe options for wet, rocky trails, and what type of runner is each best for?"
+    },
+    {
+      "test_name": "lt-02-baseline",
+      "provider": "gemini",
+      "concurrency": [1],
+      "duration_seconds": 120,
+      "system_prompt": "You are an outdoor-gear recommendation assistant. Give a concise, practical answer and make uncertainty explicit.",
+      "user_prompt": "What are five strong trail-running shoe options for wet, rocky trails, and what type of runner is each best for?"
+    },
+    {
+      "test_name": "lt-03-low-load",
+      "provider": "gemini",
+      "concurrency": [5, 10],
+      "duration_seconds": 120,
+      "system_prompt": "You are an outdoor-gear recommendation assistant. Give a concise, practical answer and make uncertainty explicit.",
+      "user_prompt": "What are five strong trail-running shoe options for wet, rocky trails, and what type of runner is each best for?"
+    },
+    {
+      "test_name": "lt-05-brand-intelligence",
+      "provider": "gemini",
+      "concurrency": [1, 10, 25],
+      "duration_seconds": 120,
+      "system_prompt": "You are a GEO brand-intelligence analyst. Return exactly four bullets: unaided mention rate, contexts and position, sentiment signals, and evidence limitations. Do not treat supplied synthetic excerpts as verified product facts.",
+      "user_prompt_file": "load-test-fixtures/outdoor_brand_intelligence_packet.txt"
+    },
+    {
+      "test_name": "lt-07-campaign-plan",
+      "provider": "gemini",
+      "concurrency": [1, 10],
+      "duration_seconds": 120,
+      "system_prompt": "You are a GEO experimentation lead. Be concise, distinguish measurement from causation, and make assumptions explicit.",
+      "user_prompt": "Design a four-week experiment to measure unaided brand visibility for Salomon across hiking, trail running, mountain biking, skiing, and snowboarding recommendation prompts. The team can query three LLM providers daily, must avoid naming Salomon in discovery prompts, and needs to separate model drift from campaign effects. Propose prompt families, sampling, metrics, guardrails, and the three largest validity risks."
+    },
+    {
+      "test_name": "lt-08-visibility-report",
+      "provider": "gemini",
+      "concurrency": [1, 10],
+      "duration_seconds": 120,
+      "system_prompt": "You are an outdoor-market intelligence analyst writing an internal report. Use clear headings, tables in Markdown, and evidence caveats.",
+      "user_prompt": "Write a detailed competitive-visibility report for an outdoor brand. Cover how to measure unaided recommendation visibility for hiking, trail running, mountain biking, skiing, and snowboarding; how to record mention position and sentiment; how to compare target brands against competitors; how to avoid overclaiming from LLM outputs; and a prioritized dashboard specification. Include an example metric definition for share of model voice."
+    }
+  ]
+}

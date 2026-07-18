@@ -1,0 +1,50 @@
+{
+  "name": "outdoor-geo-output-controls",
+  "cooldown_seconds": 15,
+  "cases": [
+    {
+      "test_name": "lt-13-output-256-thinking-0",
+      "provider": "gemini",
+      "concurrency": [1],
+      "duration_seconds": 120,
+      "request_timeout_seconds": 60,
+      "max_output_tokens": 256,
+      "thinking_budget": 0,
+      "system_prompt": "You are an outdoor-market intelligence analyst writing an internal report. Use clear headings, tables in Markdown, and evidence caveats.",
+      "user_prompt": "Write a detailed competitive-visibility report for an outdoor brand. Cover how to measure unaided recommendation visibility for hiking, trail running, mountain biking, skiing, and snowboarding; how to record mention position and sentiment; how to compare target brands against competitors; how to avoid overclaiming from LLM outputs; and a prioritized dashboard specification. Include an example metric definition for share of model voice."
+    },
+    {
+      "test_name": "lt-13-output-1024-thinking-0",
+      "provider": "gemini",
+      "concurrency": [1],
+      "duration_seconds": 120,
+      "request_timeout_seconds": 60,
+      "max_output_tokens": 1024,
+      "thinking_budget": 0,
+      "system_prompt": "You are an outdoor-market intelligence analyst writing an internal report. Use clear headings, tables in Markdown, and evidence caveats.",
+      "user_prompt": "Write a detailed competitive-visibility report for an outdoor brand. Cover how to measure unaided recommendation visibility for hiking, trail running, mountain biking, skiing, and snowboarding; how to record mention position and sentiment; how to compare target brands against competitors; how to avoid overclaiming from LLM outputs; and a prioritized dashboard specification. Include an example metric definition for share of model voice."
+    },
+    {
+      "test_name": "lt-13-output-1024-thinking-512",
+      "provider": "gemini",
+      "concurrency": [1],
+      "duration_seconds": 120,
+      "request_timeout_seconds": 60,
+      "max_output_tokens": 1024,
+      "thinking_budget": 512,
+      "system_prompt": "You are an outdoor-market intelligence analyst writing an internal report. Use clear headings, tables in Markdown, and evidence caveats.",
+      "user_prompt": "Write a detailed competitive-visibility report for an outdoor brand. Cover how to measure unaided recommendation visibility for hiking, trail running, mountain biking, skiing, and snowboarding; how to record mention position and sentiment; how to compare target brands against competitors; how to avoid overclaiming from LLM outputs; and a prioritized dashboard specification. Include an example metric definition for share of model voice."
+    },
+    {
+      "test_name": "lt-13-output-2048-thinking-1024",
+      "provider": "gemini",
+      "concurrency": [1],
+      "duration_seconds": 120,
+      "request_timeout_seconds": 60,
+      "max_output_tokens": 2048,
+      "thinking_budget": 1024,
+      "system_prompt": "You are an outdoor-market intelligence analyst writing an internal report. Use clear headings, tables in Markdown, and evidence caveats.",
+      "user_prompt": "Write a detailed competitive-visibility report for an outdoor brand. Cover how to measure unaided recommendation visibility for hiking, trail running, mountain biking, skiing, and snowboarding; how to record mention position and sentiment; how to compare target brands against competitors; how to avoid overclaiming from LLM outputs; and a prioritized dashboard specification. Include an example metric definition for share of model voice."
+    }
+  ]
+}
