@@ -1,0 +1,338 @@
+"""Analysis and chart generation.
+
+Every number quoted in the write-up is produced here from a committed JSONL run
+file, so the write-up can be regenerated and checked rather than trusted.
+
+The organising idea is that a single "error rate" is not a well-defined
+quantity, and reporting one is how two honest measurements of the same endpoint
+end up disagreeing by an order of magnitude:
+
+  * **Offered-attempt error rate** — failed HTTP attempts / total HTTP attempts.
+    This is what the service did. Retries are counted, because they happened.
+  * **Delivered-request failure rate** — requests with no usable answer / total
+    requests. This is what the caller experienced, after retries did their job.
+
+A backend can simultaneously show 30% on the first and 0% on the second. Both
+matter and they mean different things: the first is your headroom, the second is
+your SLO. This module always reports both, side by side.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any, Iterable, Sequence
+
+from bench.record import RequestRecord, read_run
+
+
+def percentile(values: Sequence[float], q: float) -> float:
+    """Nearest-rank percentile. `q` in [0, 100]."""
+    if not values:
+        return float("nan")
+    ordered = sorted(values)
+    rank = max(1, math.ceil(q / 100 * len(ordered)))
+    return ordered[min(rank, len(ordered)) - 1]
+
+
+def _percentiles(values: Sequence[float]) -> dict[str, float]:
+    return {
+        "n": len(values),
+        "mean": (sum(values) / len(values)) if values else float("nan"),
+        "p50": percentile(values, 50),
+        "p90": percentile(values, 90),
+        "p95": percentile(values, 95),
+        "p99": percentile(values, 99),
+        "max": max(values) if values else float("nan"),
+    }
+
+
+@dataclass
+class Summary:
+    run_id: str
+    mode: str
+    label: str
+
+    requests: int = 0
+    wall_clock_s: float = 0.0
+
+    # --- the two error rates, never one ---
+    total_attempts: int = 0
+    failed_attempts: int = 0
+    offered_attempt_error_rate: float = 0.0
+    """Failed HTTP attempts / all HTTP attempts. What the service did."""
+    delivered_failure_rate: float = 0.0
+    """Requests that yielded no usable answer / all requests. What the caller saw."""
+
+    throttled_attempts: int = 0
+    throttle_rate: float = 0.0
+    server_error_attempts: int = 0
+
+    outcomes: dict[str, int] = field(default_factory=dict)
+    error_classes: dict[str, int] = field(default_factory=dict)
+    retry_status_codes: dict[str, int] = field(default_factory=dict)
+    serving_tiers: dict[str, int] = field(default_factory=dict)
+
+    goodput_rps: float = 0.0
+    """Successful answers per second — the only throughput number worth quoting."""
+    attempted_rps: float = 0.0
+
+    latency: dict[str, float] = field(default_factory=dict)
+    latency_clean: dict[str, float] = field(default_factory=dict)
+    """Latency of requests that needed no retry. Isolates service time from backoff."""
+    latency_retried: dict[str, float] = field(default_factory=dict)
+    ttft: dict[str, float] = field(default_factory=dict)
+    queue_delay: dict[str, float] = field(default_factory=dict)
+    backoff_s_total: float = 0.0
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+    reasoning_tokens: int = 0
+    reasoning_share: float = 0.0
+    """Reasoning tokens / billable output tokens. The invisible half of the bill."""
+    output_tokens_per_s: float = 0.0
+
+    cost_usd: float = 0.0
+    cost_per_success_usd: float = 0.0
+    wasted_cost_usd: float = 0.0
+    """Spend on requests that produced no usable answer."""
+    waste_share: float = 0.0
+
+    reasoning_latency_corr: float | None = None
+    reasoning_latency_slope_s_per_ktok: float | None = None
+    """Seconds of latency per 1000 reasoning tokens. Turns an unexplained bimodal
+    tail into a measured cause."""
+
+    health_warnings: list[str] = field(default_factory=list)
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def _corr_and_slope(xs: Sequence[float], ys: Sequence[float]) -> tuple[float | None, float | None]:
+    """Pearson r and OLS slope, or (None, None) when undefined."""
+    n = len(xs)
+    if n < 3:
+        return None, None
+    mean_x = sum(xs) / n
+    mean_y = sum(ys) / n
+    sxx = sum((x - mean_x) ** 2 for x in xs)
+    syy = sum((y - mean_y) ** 2 for y in ys)
+    sxy = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys))
+    if sxx <= 0 or syy <= 0:
+        return None, None
+    return sxy / math.sqrt(sxx * syy), sxy / sxx
+
+
+def summarize(
+    records: Sequence[RequestRecord],
+    *,
+    meta: dict[str, Any] | None = None,
+    health_warnings: Iterable[str] = (),
+) -> Summary:
+    meta = meta or {}
+    summary = Summary(
+        run_id=meta.get("run_id", records[0].run_id if records else "unknown"),
+        mode=meta.get("mode", "unknown"),
+        label=meta.get("label", ""),
+        health_warnings=list(health_warnings) or list(meta.get("health_warnings", [])),
+    )
+    if not records:
+        return summary
+
+    summary.requests = len(records)
+    start = min(r.started_at for r in records)
+    end = max(r.started_at + r.latency_s for r in records)
+    summary.wall_clock_s = max(end - start, 1e-9)
+
+    successes = [r for r in records if r.succeeded]
+
+    # Attempts: one per try. A request with retry_count=2 made 3 attempts, of
+    # which 2 failed — regardless of whether the third one worked.
+    summary.total_attempts = sum(max(r.attempts, r.retry_count + 1) for r in records)
+    summary.failed_attempts = sum(r.retry_count for r in records) + sum(
+        1 for r in records if r.outcome == "error"
+    )
+    summary.offered_attempt_error_rate = summary.failed_attempts / summary.total_attempts
+    summary.delivered_failure_rate = 1 - len(successes) / summary.requests
+
+    codes: dict[str, int] = {}
+    for record in records:
+        for code in record.retry_status_codes:
+            codes[str(code)] = codes.get(str(code), 0) + 1
+        if record.outcome == "error" and record.status_code is not None:
+            codes[str(record.status_code)] = codes.get(str(record.status_code), 0) + 1
+    summary.retry_status_codes = dict(sorted(codes.items()))
+    summary.throttled_attempts = codes.get("429", 0)
+    summary.throttle_rate = summary.throttled_attempts / summary.total_attempts
+    summary.server_error_attempts = sum(
+        n for c, n in codes.items() if c.isdigit() and 500 <= int(c) < 600
+    )
+
+    for record in records:
+        summary.outcomes[record.outcome] = summary.outcomes.get(record.outcome, 0) + 1
+        if record.error_class:
+            summary.error_classes[record.error_class] = (
+                summary.error_classes.get(record.error_class, 0) + 1
+            )
+        if record.serving_tier:
+            summary.serving_tiers[record.serving_tier] = (
+                summary.serving_tiers.get(record.serving_tier, 0) + 1
+            )
+
+    summary.goodput_rps = len(successes) / summary.wall_clock_s
+    summary.attempted_rps = summary.requests / summary.wall_clock_s
+
+    summary.latency = _percentiles([r.latency_s for r in successes])
+    summary.latency_clean = _percentiles(
+        [r.latency_s for r in successes if r.retry_count == 0]
+    )
+    summary.latency_retried = _percentiles(
+        [r.latency_s for r in successes if r.retry_count > 0]
+    )
+    ttfts = [r.ttft_s for r in successes if r.ttft_s is not None]
+    if ttfts:
+        summary.ttft = _percentiles(ttfts)
+    queue_delays = [r.queue_delay_s for r in records if r.queue_delay_s is not None]
+    if queue_delays:
+        summary.queue_delay = _percentiles(queue_delays)
+    summary.backoff_s_total = sum(r.backoff_s for r in records)
+
+    summary.input_tokens = sum(r.input_tokens for r in records)
+    summary.output_tokens = sum(r.output_tokens for r in records)
+    summary.reasoning_tokens = sum(r.reasoning_tokens for r in records)
+    if summary.output_tokens:
+        summary.reasoning_share = summary.reasoning_tokens / summary.output_tokens
+    summary.output_tokens_per_s = summary.output_tokens / summary.wall_clock_s
+
+    summary.cost_usd = sum(r.cost_usd for r in records)
+    summary.wasted_cost_usd = sum(r.cost_usd for r in records if not r.succeeded)
+    if summary.cost_usd:
+        summary.waste_share = summary.wasted_cost_usd / summary.cost_usd
+    if successes:
+        # Deliberately total cost over *successful* answers, not cost over all
+        # requests: money spent on blocked and truncated responses bought
+        # nothing, and dividing it away hides it.
+        summary.cost_per_success_usd = summary.cost_usd / len(successes)
+
+    # Only clean successes: retried requests carry backoff sleep in their
+    # latency, which would masquerade as thinking cost.
+    thinking_pop = [r for r in successes if r.retry_count == 0 and r.reasoning_tokens >= 0]
+    if len(thinking_pop) >= 3:
+        corr, slope = _corr_and_slope(
+            [float(r.reasoning_tokens) for r in thinking_pop],
+            [r.latency_s for r in thinking_pop],
+        )
+        summary.reasoning_latency_corr = corr
+        summary.reasoning_latency_slope_s_per_ktok = slope * 1000 if slope is not None else None
+
+    return summary
+
+
+def _fmt(value: float, digits: int = 2, suffix: str = "") -> str:
+    if value is None or (isinstance(value, float) and math.isnan(value)):
+        return "—"
+    return f"{value:.{digits}f}{suffix}"
+
+
+def render_markdown(summary: Summary) -> str:
+    lines = [
+        f"### {summary.label or summary.run_id} (`{summary.mode}`)",
+        "",
+        f"- Requests: **{summary.requests}** over {_fmt(summary.wall_clock_s, 1)}s",
+        f"- Goodput: **{_fmt(summary.goodput_rps)} successful answers/s** "
+        f"({_fmt(summary.goodput_rps * 60, 1)}/min)",
+        "",
+        "| Metric | Value |",
+        "| --- | --- |",
+        f"| Offered-attempt error rate | **{_fmt(summary.offered_attempt_error_rate * 100, 1, '%')}** "
+        f"({summary.failed_attempts}/{summary.total_attempts} attempts) |",
+        f"| Delivered failure rate | **{_fmt(summary.delivered_failure_rate * 100, 1, '%')}** "
+        f"({summary.requests - summary.outcomes.get('ok', 0)}/{summary.requests} requests) |",
+        f"| 429 attempts | {summary.throttled_attempts} ({_fmt(summary.throttle_rate * 100, 1, '%')}) |",
+        f"| 5xx attempts | {summary.server_error_attempts} |",
+        f"| Latency p50 / p95 / p99 | {_fmt(summary.latency.get('p50', float('nan')))}s / "
+        f"{_fmt(summary.latency.get('p95', float('nan')))}s / "
+        f"{_fmt(summary.latency.get('p99', float('nan')))}s |",
+        f"| Latency p99, no-retry only | {_fmt(summary.latency_clean.get('p99', float('nan')))}s |",
+        f"| Reasoning share of output tokens | {_fmt(summary.reasoning_share * 100, 1, '%')} |",
+        f"| Cost | ${_fmt(summary.cost_usd, 4)} total, "
+        f"${_fmt(summary.cost_per_success_usd, 5)}/successful answer |",
+        f"| Wasted spend | ${_fmt(summary.wasted_cost_usd, 4)} "
+        f"({_fmt(summary.waste_share * 100, 1, '%')}) |",
+    ]
+
+    if summary.ttft:
+        lines.append(
+            f"| TTFT p50 / p95 | {_fmt(summary.ttft.get('p50', float('nan')))}s / "
+            f"{_fmt(summary.ttft.get('p95', float('nan')))}s |"
+        )
+    if summary.queue_delay:
+        lines.append(
+            f"| Arrival queue delay p50 / p99 | {_fmt(summary.queue_delay.get('p50', float('nan')))}s / "
+            f"{_fmt(summary.queue_delay.get('p99', float('nan')))}s |"
+        )
+    if summary.reasoning_latency_corr is not None:
+        lines.append(
+            f"| Latency vs reasoning tokens | r={_fmt(summary.reasoning_latency_corr)}, "
+            f"{_fmt(summary.reasoning_latency_slope_s_per_ktok)}s per 1k reasoning tokens |"
+        )
+
+    if summary.serving_tiers:
+        tiers = ", ".join(f"{k}={v}" for k, v in summary.serving_tiers.items())
+        lines += ["", f"Serving tier: {tiers}"]
+    if summary.outcomes:
+        outcomes = ", ".join(f"{k}={v}" for k, v in sorted(summary.outcomes.items()))
+        lines.append(f"Outcomes: {outcomes}")
+    if summary.error_classes:
+        errors = ", ".join(f"{k}={v}" for k, v in sorted(summary.error_classes.items()))
+        lines.append(f"Errors: {errors}")
+    if summary.health_warnings:
+        lines += ["", "⚠️ **Client health warnings — treat these numbers with suspicion:**"]
+        lines += [f"- {w}" for w in summary.health_warnings]
+
+    return "\n".join(lines)
+
+
+def summarize_file(path: str | Path) -> Summary:
+    meta, records, samples = read_run(path)
+    warnings = list(meta.get("health_warnings", []))
+
+    lags = [s.get("event_loop_lag_s", 0.0) for s in samples]
+    if lags and max(lags) > 0.25:
+        warnings.append(
+            f"event loop lag peaked at {max(lags) * 1000:.0f}ms during this run"
+        )
+    return summarize(records, meta=meta, health_warnings=warnings)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Summarize one or more bench run files.")
+    parser.add_argument("paths", nargs="+", type=Path)
+    parser.add_argument("--json", action="store_true", help="emit JSON instead of markdown")
+    parser.add_argument("--charts", type=Path, default=None, help="directory for PNG charts")
+    args = parser.parse_args(argv)
+
+    summaries = [summarize_file(p) for p in args.paths]
+
+    if args.json:
+        print(json.dumps([s.as_dict() for s in summaries], indent=2, default=str))
+    else:
+        for summary in summaries:
+            print(render_markdown(summary))
+            print()
+
+    if args.charts:
+        from bench.charts import render_all
+
+        written = render_all(args.paths, args.charts)
+        for path in written:
+            print(f"wrote {path}")
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

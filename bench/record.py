@@ -1,0 +1,152 @@
+"""Per-request records and JSONL persistence.
+
+Two fields here exist specifically to prevent the two ways load-test numbers
+lie:
+
+``attempts``
+    A request that succeeded on its third try is a success *and* two throttles.
+    Reporting only the terminal outcome yields "0% errors" on a backend that is
+    shedding load hard. Reporting only raw attempts yields "40% errors" on a
+    backend that is serving every request fine after one backoff. Both numbers
+    are needed, so both are recorded.
+
+``queue_delay_s``
+    Open-loop only: how late a request started relative to when the arrival
+    schedule said it should. This is the coordinated-omission detector. If the
+    client cannot keep up with the intended rate, latency percentiles are
+    measured against a schedule that quietly slipped, and the tail looks far
+    better than the user's experience.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any, Iterable, Iterator
+
+from llm.types import Completion
+
+
+@dataclass
+class RequestRecord:
+    run_id: str
+    seq: int
+    workload: str
+
+    started_at: float
+    latency_s: float
+    scheduled_at: float | None = None
+    queue_delay_s: float | None = None
+    ttft_s: float | None = None
+
+    attempts: int = 1
+    outcome: str = "ok"
+    """ok | truncated | blocked | empty | error"""
+    error_class: str | None = None
+    status_code: int | None = None
+
+    retry_count: int = 0
+    """Failed attempts that were retried. Non-zero on requests that ultimately
+    succeeded — the population that a terminal-outcome-only report erases."""
+    retry_status_codes: list[int | None] = field(default_factory=list)
+    """Status code per failed attempt, so 429 (throttling) can be separated from
+    5xx (backend faults) rather than lumped into one 'errors' bucket."""
+    backoff_s: float = 0.0
+    """Total time spent asleep between attempts. The part of end-to-end latency
+    that is the client's own waiting, not the service's response time."""
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+    reasoning_tokens: int = 0
+    cached_input_tokens: int = 0
+
+    finish_reason: str | None = None
+    raw_finish_reason: str | None = None
+    serving_tier: str | None = None
+    model: str | None = None
+
+    concurrency_limit: int | None = None
+    in_flight: int | None = None
+    cost_usd: float = 0.0
+    extra: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def succeeded(self) -> bool:
+        return self.outcome == "ok"
+
+
+def outcome_for(completion: Completion) -> str:
+    from llm.types import FinishReason
+
+    if completion.finish_reason is FinishReason.BLOCKED:
+        return "blocked"
+    if completion.finish_reason is FinishReason.MAX_TOKENS:
+        # Truncation with no text at all is a distinct failure from truncation
+        # mid-sentence: the former means thinking ate the entire budget.
+        return "truncated" if completion.answer else "empty"
+    if not completion.answer:
+        return "empty"
+    return "ok"
+
+
+class RunWriter:
+    """Streams records to JSONL as they complete.
+
+    Written incrementally rather than buffered so a run killed halfway — which
+    happens, deliberately, when a soak goes wrong — still leaves usable data.
+    """
+
+    def __init__(self, path: str | os.PathLike[str], meta: dict[str, Any]) -> None:
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._fh = self.path.open("w", encoding="utf-8")
+        self._write({"_type": "meta", **meta})
+
+    def _write(self, payload: dict[str, Any]) -> None:
+        self._fh.write(json.dumps(payload, default=str) + "\n")
+        self._fh.flush()
+
+    def record(self, record: RequestRecord) -> None:
+        self._write({"_type": "request", **asdict(record)})
+
+    def sample(self, payload: dict[str, Any]) -> None:
+        """A client-health sample from the probe."""
+        self._write({"_type": "sample", **payload})
+
+    def close(self) -> None:
+        if not self._fh.closed:
+            self._fh.close()
+
+    def __enter__(self) -> "RunWriter":
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.close()
+
+
+def read_run(path: str | os.PathLike[str]) -> tuple[dict[str, Any], list[RequestRecord], list[dict[str, Any]]]:
+    """Load a run file back into ``(meta, records, samples)``."""
+    meta: dict[str, Any] = {}
+    records: list[RequestRecord] = []
+    samples: list[dict[str, Any]] = []
+
+    known = {f for f in RequestRecord.__dataclass_fields__}
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        payload = json.loads(line)
+        kind = payload.pop("_type", "request")
+        if kind == "meta":
+            meta = payload
+        elif kind == "sample":
+            samples.append(payload)
+        else:
+            records.append(RequestRecord(**{k: v for k, v in payload.items() if k in known}))
+    return meta, records, samples
+
+
+def iter_runs(paths: Iterable[str | os.PathLike[str]]) -> Iterator[tuple[dict[str, Any], list[RequestRecord], list[dict[str, Any]]]]:
+    for path in paths:
+        yield read_run(path)

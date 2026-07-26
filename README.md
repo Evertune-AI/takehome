@@ -22,3 +22,66 @@ We're less interested in a "completed checklist" and more interested in what you
 - Anything you discovered about this model — quirks, failure modes, parameters that mattered, things that surprised you compared to other LLMs you've used.
 - Decisions you made and the tradeoffs behind them. If you tried something that didn't work, that's worth including too.
 - What you'd want to do next if this were going to production, and what you'd want to know before getting there.
+
+---
+
+# Submission
+
+**The write-up is [FINDINGS.md](FINDINGS.md).** Everything below is how to run it.
+
+## Setup
+
+```bash
+python3 -m venv venv && ./venv/bin/pip install -r requirements.txt
+
+gcloud auth login
+gcloud config set project <project-id>
+gcloud auth application-default login
+gcloud auth application-default set-quota-project <project-id>
+
+cp .env.example .env   # then export GOOGLE_CLOUD_PROJECT / GOOGLE_CLOUD_LOCATION
+```
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `llm/types.py` | `Usage`, `Completion`, `CompletionRequest` — vendor-neutral |
+| `llm/errors.py` | Retryable / terminal / content-blocked taxonomy |
+| `llm/retry.py` | Backoff policy and per-attempt retry telemetry |
+| `llm/concurrency.py` | `StaticLimiter` and the AIMD `AdaptiveLimiter` |
+| `llm/gemini.py` | Gemini 2.5 Flash on Vertex |
+| `llm/together.py` | Existing provider, migrated (mocked tests only — no key available) |
+| `bench/` | Load harness: workloads, drivers, client probe, analysis, charts |
+| `bench/results/` | Raw run data. Every number in the write-up comes from here. |
+
+## Tests
+
+```bash
+./venv/bin/python -m pytest -q
+```
+
+Live tests hit the real API and cost money, so they are opt-in:
+
+```bash
+RUN_LIVE_TESTS=1 ./venv/bin/python -m pytest -m live -q
+```
+
+## Load tests
+
+Every experiment is a dry run by default: it prints the plan and an estimated
+cost and sends nothing. `--confirm` is what spends money.
+
+```bash
+./venv/bin/python -m bench.run --experiment sweep
+./venv/bin/python -m bench.run --experiment sweep --confirm
+```
+
+Experiments: `smoke`, `sweep`, `openloop`, `thinking`, `soak`, `payload`,
+`streaming`, `limiter`.
+
+## Regenerating the write-up's numbers
+
+```bash
+./venv/bin/python -m bench.analyze bench/results/*.jsonl --charts bench/results
+```

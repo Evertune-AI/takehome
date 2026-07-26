@@ -1,0 +1,383 @@
+"""Experiment runner.
+
+Spending gate: every invocation prints the full plan and an estimated cost, and
+**does nothing without `--confirm`**. Making the dry run the default means the
+expensive mistake requires an extra deliberate flag, rather than the safe path
+requiring one you might forget.
+
+    python -m bench.run --experiment sweep              # plan + cost, spends nothing
+    python -m bench.run --experiment sweep --confirm    # actually runs
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Sequence
+
+from bench.analyze import render_markdown, summarize
+from bench.harness import RunConfig, RunResult, run_closed_loop, run_open_loop
+from bench.pricing import PRICING_CHECKED, PRICING_SOURCE, estimate_cost
+from bench.record import RunWriter
+from bench.workloads import WORKLOADS
+from llm.concurrency import AdaptiveLimiter, Limiter, StaticLimiter
+from llm.gemini import DEFAULT_MODEL, Gemini
+from llm.retry import RetryPolicy
+
+DEFAULT_RESULTS_DIR = Path("bench/results")
+
+
+@dataclass
+class RunSpec:
+    label: str
+    workload: str = "short"
+    mode: str = "closed"
+    concurrency: int | None = None
+    rate_rps: float | None = None
+    n_requests: int | None = None
+    duration_s: float | None = None
+    reasoning_tokens: int | None = 0
+    stream: bool = False
+    limiter: str = "static"
+    max_attempts: int = 4
+    est_requests: int = 0
+    """Used only for the pre-flight cost estimate. Duration-bounded runs cannot
+    know their own request count in advance, so this is the planner's guess and
+    is labelled as such."""
+    notes: str = ""
+
+    def build_limiter(self) -> Limiter:
+        base = self.concurrency or 16
+        if self.limiter == "aimd":
+            return AdaptiveLimiter(limit=max(2, base // 4), min_limit=1, max_limit=base * 4)
+        return StaticLimiter(base)
+
+
+def _sweep() -> list[RunSpec]:
+    """Closed-loop concurrency ladder: locate the knee."""
+    return [
+        RunSpec(
+            label=f"sweep-c{c}",
+            concurrency=c,
+            n_requests=c * 12,
+            est_requests=c * 12,
+            notes="closed loop; finds where p95 and 429s break",
+        )
+        for c in (1, 2, 4, 8, 16, 32, 64)
+    ]
+
+
+def _openloop() -> list[RunSpec]:
+    """Fixed arrival rates: honest tail latency and queue growth."""
+    return [
+        RunSpec(
+            label=f"open-{rate}rps",
+            mode="open",
+            rate_rps=rate,
+            duration_s=60,
+            est_requests=int(rate * 60),
+            notes="Poisson arrivals; watch queue_delay for coordinated omission",
+        )
+        for rate in (1, 2, 4, 8)
+    ]
+
+
+def _thinking() -> list[RunSpec]:
+    """The dominant cost/latency lever, isolated at fixed concurrency."""
+    return [
+        RunSpec(
+            label=f"think-{'dynamic' if budget == -1 else budget}",
+            concurrency=8,
+            n_requests=60,
+            est_requests=60,
+            reasoning_tokens=budget,
+            notes="thinking budget ablation",
+        )
+        for budget in (0, 512, 2048, -1)
+    ]
+
+
+def _soak() -> list[RunSpec]:
+    return [
+        RunSpec(
+            label="soak",
+            concurrency=16,
+            duration_s=600,
+            est_requests=1200,
+            notes="sustained; looks for DSQ drift, leaks, connection churn",
+        )
+    ]
+
+
+def _payload() -> list[RunSpec]:
+    return [
+        RunSpec(
+            label=f"payload-{name}",
+            workload=name,
+            concurrency=8,
+            n_requests=40,
+            est_requests=40,
+            notes="input/output size scaling; tight_budget probes MAX_TOKENS-in-thinking",
+        )
+        for name in ("short", "long_input", "long_output", "tight_budget")
+    ]
+
+
+def _streaming() -> list[RunSpec]:
+    return [
+        RunSpec(
+            label=f"stream-{'on' if stream else 'off'}-think-{budget}",
+            concurrency=8,
+            n_requests=40,
+            est_requests=40,
+            stream=stream,
+            reasoning_tokens=budget,
+            notes="does streaming hide thinking latency, or only reveal it later?",
+        )
+        for stream in (False, True)
+        for budget in (0, -1)
+    ]
+
+
+def _limiter() -> list[RunSpec]:
+    """AIMD vs a fixed cap at matched offered load — justifies the abstraction change."""
+    return [
+        RunSpec(
+            label=f"limiter-{kind}",
+            concurrency=64,
+            n_requests=300,
+            est_requests=300,
+            limiter=kind,
+            notes="same offered load, different admission control",
+        )
+        for kind in ("static", "aimd")
+    ]
+
+
+def _smoke() -> list[RunSpec]:
+    return [
+        RunSpec(
+            label="smoke",
+            concurrency=4,
+            n_requests=20,
+            est_requests=20,
+            notes="integration check + usage-metadata verification",
+        )
+    ]
+
+
+EXPERIMENTS: dict[str, Callable[[], list[RunSpec]]] = {
+    "smoke": _smoke,
+    "sweep": _sweep,
+    "openloop": _openloop,
+    "thinking": _thinking,
+    "soak": _soak,
+    "payload": _payload,
+    "streaming": _streaming,
+    "limiter": _limiter,
+}
+
+
+@dataclass
+class Plan:
+    experiment: str
+    specs: list[RunSpec]
+    model: str
+    est_requests: int = 0
+    est_cost_usd: float = 0.0
+    per_spec: list[tuple[str, int, float]] = field(default_factory=list)
+
+
+def build_plan(experiment: str, model: str = DEFAULT_MODEL) -> Plan:
+    specs = EXPERIMENTS[experiment]()
+    plan = Plan(experiment=experiment, specs=specs, model=model)
+
+    for spec in specs:
+        workload = WORKLOADS[spec.workload]
+        # Thinking is billed at the output rate, so a dynamic-thinking run costs
+        # materially more than the same run with thinking off. Estimating both
+        # the same way is how a "cheap" ablation surprises you.
+        thinking_extra = 0
+        if spec.reasoning_tokens is None or spec.reasoning_tokens < 0:
+            thinking_extra = 700  # rough dynamic-thinking allowance
+        elif spec.reasoning_tokens > 0:
+            thinking_extra = spec.reasoning_tokens
+
+        cost = estimate_cost(
+            model,
+            spec.est_requests,
+            workload.approx_input_tokens,
+            workload.approx_output_tokens + thinking_extra,
+        )
+        plan.est_requests += spec.est_requests
+        plan.est_cost_usd += cost
+        plan.per_spec.append((spec.label, spec.est_requests, cost))
+
+    return plan
+
+
+def render_plan(plan: Plan) -> str:
+    lines = [
+        f"Experiment: {plan.experiment}   model: {plan.model}",
+        "",
+        f"{'run':<28} {'est reqs':>9} {'est cost':>10}",
+        f"{'-' * 28} {'-' * 9} {'-' * 10}",
+    ]
+    for label, reqs, cost in plan.per_spec:
+        lines.append(f"{label:<28} {reqs:>9} {'$' + format(cost, '.4f'):>10}")
+    lines += [
+        f"{'-' * 28} {'-' * 9} {'-' * 10}",
+        f"{'TOTAL':<28} {plan.est_requests:>9} {'$' + format(plan.est_cost_usd, '.4f'):>10}",
+        "",
+        f"Estimate only — rates from {PRICING_SOURCE} as of {PRICING_CHECKED}.",
+        "Duration-bounded runs estimate request counts; actuals will differ.",
+    ]
+    return "\n".join(lines)
+
+
+def _make_provider(spec: RunSpec, model: str, project: str | None, location: str | None) -> Gemini:
+    return Gemini(
+        project=project,
+        location=location,
+        model=model,
+        limiter=spec.build_limiter(),
+        retry_policy=RetryPolicy(max_attempts=spec.max_attempts),
+        thinking_budget=spec.reasoning_tokens,
+    )
+
+
+async def _run_spec(
+    spec: RunSpec, *, model: str, project: str | None, location: str | None, out_dir: Path
+) -> RunResult:
+    provider = _make_provider(spec, model, project, location)
+    config = RunConfig(
+        workload=WORKLOADS[spec.workload],
+        reasoning_tokens=spec.reasoning_tokens,
+        stream=spec.stream,
+        label=spec.label,
+    )
+
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    path = out_dir / f"{spec.label}-{stamp}.jsonl"
+    meta: dict[str, Any] = {
+        "label": spec.label,
+        "model": model,
+        "location": location,
+        "workload": spec.workload,
+        "spec": spec.__dict__,
+        "started_at": time.time(),
+    }
+
+    try:
+        with RunWriter(path, meta) as writer:
+            if spec.mode == "open":
+                result = await run_open_loop(
+                    provider,
+                    config,
+                    rate_rps=spec.rate_rps or 1.0,
+                    duration_s=spec.duration_s or 60,
+                    writer=writer,
+                )
+            else:
+                result = await run_closed_loop(
+                    provider,
+                    config,
+                    concurrency=spec.concurrency or 8,
+                    n_requests=spec.n_requests,
+                    duration_s=spec.duration_s,
+                    writer=writer,
+                )
+    finally:
+        await provider.aclose()
+
+    result.meta["path"] = str(path)
+    result.meta["label"] = spec.label
+    result.meta["mode"] = result.mode
+    return result
+
+
+async def run_experiment(
+    experiment: str,
+    *,
+    model: str,
+    project: str | None,
+    location: str | None,
+    out_dir: Path,
+    only: str | None = None,
+) -> list[RunResult]:
+    specs = EXPERIMENTS[experiment]()
+    if only:
+        specs = [s for s in specs if s.label == only]
+        if not specs:
+            raise SystemExit(f"no run labelled {only!r} in experiment {experiment!r}")
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    results = []
+    for spec in specs:
+        print(f"\n▶ {spec.label} — {spec.notes}")
+        result = await _run_spec(
+            spec, model=model, project=project, location=location, out_dir=out_dir
+        )
+        summary = summarize(
+            result.records,
+            meta={**result.meta, "run_id": result.run_id},
+            health_warnings=result.health_warnings,
+        )
+        print(render_markdown(summary))
+        results.append(result)
+    return results
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--experiment", required=True, choices=sorted(EXPERIMENTS))
+    parser.add_argument(
+        "--confirm",
+        action="store_true",
+        help="actually issue requests and spend money. Without it, prints the plan only.",
+    )
+    parser.add_argument("--only", default=None, help="run a single labelled run from the experiment")
+    parser.add_argument("--model", default=os.getenv("GEMINI_MODEL", DEFAULT_MODEL))
+    parser.add_argument("--project", default=os.getenv("GOOGLE_CLOUD_PROJECT"))
+    parser.add_argument("--location", default=os.getenv("GOOGLE_CLOUD_LOCATION", "us-central1"))
+    parser.add_argument("--out", type=Path, default=DEFAULT_RESULTS_DIR)
+    args = parser.parse_args(argv)
+
+    plan = build_plan(args.experiment, args.model)
+    print(render_plan(plan))
+
+    if not args.confirm:
+        print("\nDry run — nothing was sent. Re-run with --confirm to execute.")
+        return 0
+
+    if not args.project:
+        raise SystemExit("--project or GOOGLE_CLOUD_PROJECT is required to run")
+
+    results = asyncio.run(
+        run_experiment(
+            args.experiment,
+            model=args.model,
+            project=args.project,
+            location=args.location,
+            out_dir=args.out,
+            only=args.only,
+        )
+    )
+
+    actual_cost = sum(sum(r.cost_usd for r in result.records) for result in results)
+    actual_requests = sum(len(result.records) for result in results)
+    print(
+        f"\nActual: {actual_requests} requests, ${actual_cost:.4f} "
+        f"(estimated ${plan.est_cost_usd:.4f})"
+    )
+    print(json.dumps([r.meta.get("path") for r in results], indent=2))
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())
