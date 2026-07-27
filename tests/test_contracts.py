@@ -856,3 +856,57 @@ def test_every_percentile_row_honors_the_sample_size_rule():
         assert match, f"percentile row without an n: {line}"
         if int(match.group(1)) < _P99_MIN_SAMPLES:
             assert "n/a" in line, f"p99 published below the threshold: {line}"
+
+
+async def test_warmup_failure_still_reports_its_spend(monkeypatch, tmp_path):
+    """Warm-up is paid traffic and used to sit outside the recovery scope.
+
+    Three findings were "path X issues requests but is not covered by recovery".
+    This pins the widened boundary: a warm-up that dies mid-run still surfaces
+    the records it already wrote, and the shared client is still closed.
+    """
+    from bench import run as run_mod
+
+    closed: list[bool] = []
+
+    async def fake_warm_up(**kwargs):
+        # Write two paid records, then fail — as a full results disk would.
+        path = kwargs["out_dir"] / "warmup-20260101T000000Z.jsonl"
+        with run_mod.RunWriter(path, {"label": "warmup", "mode": "closed_loop"}) as w:
+            for i in range(2):
+                w.record(
+                    RequestRecord(
+                        run_id="w",
+                        seq=i,
+                        workload="short",
+                        started_at=1.0 + i,
+                        latency_s=1.0,
+                        input_tokens=10,
+                        output_tokens=20,
+                        outcome="ok",
+                    )
+                )
+        exc = OSError("no space left on device")
+        _, partial, _ = run_mod.read_run(path)
+        exc.partial_records = partial
+        exc.partial_path = path
+        raise exc
+
+    async def fake_close(client):
+        closed.append(True)
+
+    monkeypatch.setattr(run_mod, "_warm_up", fake_warm_up)
+    monkeypatch.setattr(run_mod, "_build_shared_client", lambda *a, **k: object())
+    monkeypatch.setattr(run_mod, "_aclose_genai_client", fake_close)
+
+    results = await run_mod.run_experiment(
+        "thinking2",
+        model="gemini-2.5-flash",
+        project="p",
+        location="us-central1",
+        out_dir=tmp_path,
+    )
+
+    recovered = [r for run in results for r in run.records]
+    assert len(recovered) == 2, "warm-up spend must survive the abort"
+    assert closed, "the shared client must still be closed"

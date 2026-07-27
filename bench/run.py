@@ -423,11 +423,20 @@ async def _warm_up(
         "excluded_from_measurements": True,
         "started_at": time.time(),
     }
-    with RunWriter(path, meta) as writer:
-        result = await run_closed_loop(
-            provider, config, concurrency=concurrency, n_requests=concurrency * 2, writer=writer
-        )
-        writer.finalize({"ended_at": result.ended_at, "health_warnings": []})
+    try:
+        with RunWriter(path, meta) as writer:
+            result = await run_closed_loop(
+                provider, config, concurrency=concurrency, n_requests=concurrency * 2, writer=writer
+            )
+            writer.finalize({"ended_at": result.ended_at, "health_warnings": []})
+    except BaseException as exc:
+        # Same contract as `_run_spec`: warm-up requests are paid for, so
+        # whatever reached disk before the failure has to reach the totals.
+        with suppress(Exception):
+            _, partial, _ = read_run(path)
+            exc.partial_records = partial
+            exc.partial_path = path
+        raise
     return result.records
 
 
@@ -545,21 +554,29 @@ async def run_experiment(
 
     shared_client = None
     warmup_records: list[Any] = []
-    if any(s.warm_client for s in specs) and project:
-        peak = max((s.concurrency or 8) for s in specs)
-        shared_client = _build_shared_client(project, location)
-        print(f"warming shared connection pool to concurrency {peak}...")
-        warmup_records = await _warm_up(
-            model=model,
-            project=project,
-            location=location,
-            client=shared_client,
-            concurrency=peak,
-            out_dir=out_dir,
-        )
-
     results = []
+
+    # The try opens *before* the first paid request rather than after the
+    # warm-up. Three separate findings were "path X issues requests but sits
+    # outside the recovery/cleanup scope" — the non-shared aclose, the shared
+    # aclose, and the warm-up. Widening the boundary fixes the class instead of
+    # adding a fourth bespoke guard: everything that can spend money is now
+    # inside one try, so nothing can be paid for and then dropped from the
+    # totals.
     try:
+        if any(s.warm_client for s in specs) and project:
+            peak = max((s.concurrency or 8) for s in specs)
+            shared_client = _build_shared_client(project, location)
+            print(f"warming shared connection pool to concurrency {peak}...")
+            warmup_records = await _warm_up(
+                model=model,
+                project=project,
+                location=location,
+                client=shared_client,
+                concurrency=peak,
+                out_dir=out_dir,
+            )
+
         for spec in specs:
             print(f"\n▶ {spec.label} — {spec.notes}")
             result = await _run_spec(
