@@ -2,6 +2,10 @@
 name = "evertune-takehome"
 version = "0.1.0"
 description = "Gemini 2.5 Flash on Vertex AI, with a load-testing harness"
+# Floor, not target. Developed and run on 3.14; CI verifies 3.11-3.14 on every
+# push, so this bound is checked rather than asserted. Deliberately not raised
+# to 3.14: a provider library that requires the newest interpreter is one an
+# existing service cannot adopt without an unrelated migration.
 requires-python = ">=3.11"
 
 # Dependencies are declared in requirements.txt rather than here, deliberately.
@@ -11,7 +15,7 @@ requires-python = ">=3.11"
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py311"  # lint against the floor, not the dev version
 exclude = ["venv", "bench/results"]
 
 [tool.ruff.lint]

@@ -1,0 +1,51 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.14 is what this is developed on; 3.11 is the floor declared in
+        # pyproject.toml. The floor is in the matrix so it stays a verified
+        # claim rather than an aspirational one — a provider library that only
+        # runs on the newest interpreter is one its consumers cannot adopt.
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      # No credentials here, so the live tests stay skipped. RUN_LIVE_TESTS is
+      # deliberately not set: those calls cost money and must never fire from CI.
+      - name: Tests
+        run: python -m pytest -q
+
+      - name: Analysis reproduces from committed run data
+        run: python -m bench.analyze bench/results
+
+      - name: Spending gate holds
+        run: |
+          python -m bench.run --experiment sweep | tee /tmp/plan.txt
+          grep -q "Dry run" /tmp/plan.txt
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: pip install -r requirements.txt
+      - run: ruff check .
+      - run: ruff format --check .

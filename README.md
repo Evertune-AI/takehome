@@ -31,6 +31,11 @@ We're less interested in a "completed checklist" and more interested in what you
 
 ## Setup
 
+Developed on **Python 3.14.6**. Verified on **3.11, 3.12, 3.13 and 3.14** — CI
+runs the full suite on all four, and `bench.analyze` produces byte-identical
+output across them, so the committed run data reproduces regardless of
+interpreter.
+
 ```bash
 python3 -m venv venv && ./venv/bin/pip install -r requirements.txt
 
