@@ -763,3 +763,57 @@ def test_aborted_run_records_are_recovered_for_accounting(tmp_path):
     recovered = getattr(exc, "partial_records", None) or []
     assert len(recovered) == 7
     assert sum(r.cost_usd for r in recovered) == pytest.approx(0.007)
+
+
+def test_comparative_experiments_share_a_warm_pool():
+    """Pool warmth is worth ~37% throughput here, so an experiment whose arms
+    each build a fresh pool compares connection establishment as much as the
+    variable under test. Only deliberate single-arm or cold-start runs opt out.
+    """
+    from bench.run import EXPERIMENTS
+
+    deliberately_cold = {"smoke", "soak", "sweep"}
+    for name, build in EXPERIMENTS.items():
+        specs = build()
+        warm = all(s.warm_client for s in specs)
+        if name in deliberately_cold:
+            assert not warm, f"{name} is documented as running cold"
+        else:
+            assert warm, f"{name} compares arms and must share a warm pool"
+
+
+async def test_cleanup_failure_does_not_discard_run_accounting(monkeypatch, tmp_path):
+    """A provider whose aclose() raises must not take the run's records with it.
+
+    The finally block runs outside the recovery handler, so an exception raised
+    there would carry no `partial_records` and the paid requests would vanish
+    from the totals. Cleanup failure is now reported and swallowed: the run
+    result — and its accounting — survives.
+    """
+    from bench import run as run_mod
+    from llm.concurrency import StaticLimiter
+
+    class ExplodingCleanupProvider:
+        limiter = StaticLimiter(1)
+
+        async def complete(self, request):
+            raise RuntimeError("upstream is down")
+
+        async def aclose(self):
+            raise OSError("socket already closed")
+
+    monkeypatch.setattr(run_mod, "_make_provider", lambda *a, **k: ExplodingCleanupProvider())
+    spec = run_mod.RunSpec(label="x", concurrency=1, n_requests=2, warm_client=False)
+
+    result = await run_mod._run_spec(
+        spec,
+        model="gemini-2.5-flash",
+        project="p",
+        location="us-central1",
+        out_dir=tmp_path,
+    )
+
+    # The requests were issued and recorded despite cleanup blowing up.
+    assert len(result.records) == 2
+    assert all(r.outcome == "error" for r in result.records)
+    assert (tmp_path / result.meta["path"].split("/")[-1]).exists()

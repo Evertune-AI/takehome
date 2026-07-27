@@ -55,11 +55,18 @@ class RunSpec:
     ⚠️ For duration-bounded runs this is a guess at throughput, and it is a bad
     one: the first soak estimated 1,200 requests and issued 10,301, overshooting
     its cost estimate by 4x. Prefer `n_requests` when the budget matters."""
-    warm_client: bool = False
-    """Share one HTTP client (and therefore one connection pool) across every
-    run in the experiment, after an explicit warm-up. Without this, each run
-    builds a cold pool, and short runs measure connection establishment mixed
-    into their latency tail."""
+    warm_client: bool = True
+    """Share one HTTP client (and therefore one connection pool) across every arm
+    of the experiment, after an explicit warm-up.
+
+    Defaults to True because the alternative silently confounds every comparison
+    this harness exists to make. Pool warmth is worth ~37% throughput and the
+    entire latency tail in this repo's own measurements, so an experiment whose
+    arms each build a fresh pool is comparing connection establishment as much
+    as the variable under test — which is exactly the flaw that invalidated the
+    first concurrency sweep.
+
+    Set False only for a run that deliberately measures cold-start cost."""
     notes: str = ""
 
     def build_limiter(self) -> Limiter:
@@ -78,7 +85,10 @@ def _sweep() -> list[RunSpec]:
             concurrency=c,
             n_requests=c * 12,
             est_requests=c * 12,
-            notes="closed loop; finds where p95 and 429s break",
+            # Deliberately cold: this is the run whose confounded tail motivated
+            # `warmsweep`. Kept as-is so the two remain comparable.
+            warm_client=False,
+            notes="closed loop, cold pool per level; superseded by warmsweep",
         )
         for c in (1, 2, 4, 8, 16, 32, 64)
     ]
@@ -121,6 +131,7 @@ def _soak() -> list[RunSpec]:
             label="soak",
             concurrency=16,
             duration_s=600,
+            warm_client=False,  # single 10-minute arm; warms itself in seconds
             # Measured: this run issues ~1,030/min at c=16. The original 1,200
             # guess under-priced it by 8.6x and spent $1.27 against a $0.31
             # estimate. Duration-bounded runs must be estimated from observed
@@ -235,6 +246,7 @@ def _smoke() -> list[RunSpec]:
             concurrency=4,
             n_requests=20,
             est_requests=20,
+            warm_client=False,  # one arm; nothing to compare against
             notes="integration check + usage-metadata verification",
         )
     ]
@@ -493,7 +505,16 @@ async def _run_spec(
         # A shared client outlives this run; closing it here would leave every
         # later run in the experiment with a dead connection pool.
         if shared_client is None:
-            await provider.aclose()
+            try:
+                await provider.aclose()
+            except Exception as close_exc:
+                # A cleanup failure must not replace the in-flight exception.
+                # This `finally` runs *outside* the recovery handler above, so a
+                # raise here would surface an exception carrying no
+                # `partial_records` — discarding the accounting for requests
+                # that were already issued, paid for, and written to disk.
+                print(f"⚠️  provider cleanup failed ({type(close_exc).__name__}: {close_exc});")
+                print("    records for this run are on disk and still counted.")
 
     result.meta["path"] = str(path)
     result.meta["label"] = spec.label

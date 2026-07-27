@@ -150,12 +150,16 @@ errors are not lurking behind an fd ceiling.
 
 ### Coordinated omission: the detector was built, then never loaded hard enough
 
-| Rate | Achieved | p50 | p99 | Arrival queue delay p99 |
-| ---: | ---: | ---: | ---: | ---: |
-| 1 rps | 50.0/min | 0.93s | 2.23s | 0.016s |
-| 2 rps | 97.0/min | 0.93s | 2.29s | 0.000s |
-| 4 rps | 223.0/min | 0.95s | 2.30s | 0.000s |
-| 8 rps | 448.1/min | 0.91s | 2.21s | 0.000s |
+| Rate | n | Achieved | p50 | p95 | Arrival queue delay p95 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 rps | 50 | 50.0/min | 0.93s | 2.13s | 0.001s |
+| 2 rps | 98 | 97.0/min | 0.93s | 1.65s | 0.001s |
+| 4 rps | 226 | 223.0/min | 0.95s | 1.92s | 0.001s |
+| 8 rps | 463 | 448.1/min | 0.91s | 1.92s | 0.001s |
+
+**p95, not p99** — three of these four cells have fewer than 300 samples, where
+a nearest-rank p99 is set by one of the largest observations. I quoted p99 here
+in an earlier draft while suppressing it elsewhere for exactly that reason.
 
 I built an open-loop driver (Poisson arrivals, independent of service state)
 specifically to catch closed-loop testing flattering the tail, and argued it
@@ -591,6 +595,16 @@ a guessed throughput. Fixed, and the estimate now derives from measured rate.
 - **Throughput was measured; quality was not.** Whether thinking improves
   answers on Evertune's actual task is the question that decides whether
   `thinking_budget=0` is right, and this exercise does not answer it.
+- **Six of the ten experiments ran a cold connection pool per arm.** Only
+  `warmsweep` and `thinking2` shared a warm client, because those two were built
+  after the cold-pool problem was identified. The `payload`, `streaming`,
+  `limiter`, `thinking` and `openloop` numbers therefore carry some connection
+  establishment inside each arm — the same confound that invalidated the first
+  sweep, at smaller scale since those arms are 40–300 requests rather than 12.
+  Comparisons *within* an experiment are affected roughly equally arm to arm, so
+  the directional conclusions stand; the absolute latencies are slightly
+  pessimistic. `warm_client` now defaults to True so this cannot recur, but the
+  committed runs predate that.
 - **One client, one machine.** No test of multiple clients sharing a project's
   quota, which is the realistic production shape.
 - **The 429 path is barely exercised.** Three 429s means the retry logic is
