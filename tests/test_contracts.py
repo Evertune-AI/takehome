@@ -627,3 +627,28 @@ def test_only_narrows_the_spending_plan():
     one = build_plan("warmsweep", only="warmsweep-c1")
     assert one.est_requests < full.est_requests
     assert one.est_requests == 102, "100 requests + 2 warm-up for a single c=1 arm"
+
+
+def test_latency_clean_excludes_our_own_queueing():
+    """It is described as isolating service time, so it must actually do that.
+
+    With 64 workers behind a limit of 16, admission wait dominates end-to-end
+    latency; charging that to the service reads as backend slowness.
+    """
+    from bench.analyze import summarize
+
+    summary = summarize(
+        [
+            RequestRecord(
+                run_id="r",
+                seq=0,
+                workload="short",
+                started_at=1.0,
+                latency_s=10.0,
+                admission_wait_s=9.0,
+                outcome="ok",
+            )
+        ]
+    )
+    assert summary.latency_clean["p50"] == 1.0, "9s of that was our own limiter"
+    assert summary.latency["p50"] == 10.0, "end-to-end must stay end-to-end"

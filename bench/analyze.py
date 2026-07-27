@@ -86,7 +86,15 @@ class Summary:
 
     latency: dict[str, float] = field(default_factory=dict)
     latency_clean: dict[str, float] = field(default_factory=dict)
-    """Latency of requests that needed no retry. Isolates service time from backoff."""
+    """Service time of requests that needed no retry.
+
+    End-to-end latency minus this client's own waiting — limiter admission and
+    backoff. It previously subtracted neither while being described as isolating
+    service time, so in the AIMD run (64 workers behind a limit of 16) it
+    reported queueing as if the service had been slow.
+
+    Note the committed archive predates `admission_wait_s`, so those records
+    carry 0.0 and this equals end-to-end latency for them."""
     latency_retried: dict[str, float] = field(default_factory=dict)
     ttft: dict[str, float] = field(default_factory=dict)
     queue_delay: dict[str, float] = field(default_factory=dict)
@@ -234,7 +242,13 @@ def summarize(
     summary.attempted_rps = summary.requests / summary.wall_clock_s
 
     summary.latency = _percentiles([r.latency_s for r in successes])
-    summary.latency_clean = _percentiles([r.latency_s for r in successes if r.retry_count == 0])
+    summary.latency_clean = _percentiles(
+        [
+            max(0.0, r.latency_s - r.admission_wait_s - r.backoff_s)
+            for r in successes
+            if r.retry_count == 0
+        ]
+    )
     summary.latency_retried = _percentiles([r.latency_s for r in successes if r.retry_count > 0])
     ttfts = [r.ttft_s for r in successes if r.ttft_s is not None]
     if ttfts:
