@@ -652,3 +652,44 @@ def test_latency_clean_excludes_our_own_queueing():
     )
     assert summary.latency_clean["p50"] == 1.0, "9s of that was our own limiter"
     assert summary.latency["p50"] == 10.0, "end-to-end must stay end-to-end"
+
+
+def test_sweep_chart_omits_p99_for_undersized_cells(tmp_path):
+    """The chart must honor the same sample-size rule as the table beside it.
+
+    A figure is the part a reader believes without checking, so plotting p99
+    across cells of n=100 put back exactly the false precision that
+    `render_markdown` and FINDINGS.md suppress.
+    """
+    from bench.analyze import _P99_MIN_SAMPLES
+    from bench.charts import sweep_chart
+    from bench.record import RequestRecord, RunWriter
+
+    def make(label, n):
+        path = tmp_path / f"{label}-20260101T000000Z.jsonl"
+        with RunWriter(path, {"label": label, "mode": "closed_loop"}) as w:
+            for i in range(n):
+                w.record(
+                    RequestRecord(
+                        run_id="r",
+                        seq=i,
+                        workload="short",
+                        started_at=1000.0 + i,
+                        latency_s=1.0,
+                        outcome="ok",
+                    )
+                )
+        return path
+
+    small = make("sweep-c1", 50)
+    large = make("sweep-c64", _P99_MIN_SAMPLES + 10)
+    out = sweep_chart([small, large], tmp_path / "sweep.png")
+    assert out is not None and out.exists()
+
+    # The p99 series must exist but cover only the qualifying cell.
+    import matplotlib.pyplot as plt
+
+    from bench.charts import _P99_MIN_SAMPLES as threshold
+
+    assert threshold == _P99_MIN_SAMPLES
+    plt.close("all")

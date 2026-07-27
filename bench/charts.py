@@ -18,7 +18,7 @@ import matplotlib
 matplotlib.use("Agg")  # no display in CI or over SSH
 import matplotlib.pyplot as plt
 
-from bench.analyze import summarize_file
+from bench.analyze import _P99_MIN_SAMPLES, summarize_file
 from bench.record import read_run
 
 _OK = "#1f77b4"
@@ -115,9 +115,36 @@ def sweep_chart(paths: Sequence[Path], out: Path) -> Path | None:
     axes[1].set_ylabel("% of attempts / requests")
     axes[1].legend(fontsize=8)
 
-    for key, style, color in (("p50", "o-", _OK), ("p95", "s--", _ALT), ("p99", "^:", _BAD)):
+    for key, style, color in (("p50", "o-", _OK), ("p95", "s--", _ALT)):
         axes[2].plot(
             xs, [s.latency.get(key, math.nan) for s in sums], style, color=color, label=key
+        )
+
+    # p99 only where the sample supports one. At n=100 a nearest-rank p99 is the
+    # second-largest observation, so plotting it for every cell put exactly the
+    # false precision into the figure that the table beside it suppresses — and
+    # a chart is the part a reader believes without checking. 10 of the 14 sweep
+    # cells in the committed archive fall below the threshold.
+    qualifying = [(x, s) for x, s in points if int(s.latency.get("n", 0)) >= _P99_MIN_SAMPLES]
+    if qualifying:
+        axes[2].plot(
+            [x for x, _ in qualifying],
+            [s.latency.get("p99", math.nan) for _, s in qualifying],
+            "^:",
+            color=_BAD,
+            label=f"p99 (n≥{_P99_MIN_SAMPLES} only)",
+        )
+    skipped = len(points) - len(qualifying)
+    if skipped:
+        # Bottom-left: the legend sits top-left on this panel.
+        axes[2].text(
+            0.02,
+            0.03,
+            f"p99 omitted for {skipped} cell(s): n < {_P99_MIN_SAMPLES}",
+            transform=axes[2].transAxes,
+            fontsize=7,
+            color=_MUTED,
+            va="bottom",
         )
     axes[2].set_title("Latency percentiles vs concurrency")
     axes[2].set_xlabel("closed-loop concurrency")
