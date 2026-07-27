@@ -17,6 +17,7 @@ import json
 import os
 import time
 from collections.abc import Callable, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -24,7 +25,7 @@ from typing import Any
 from bench.analyze import render_markdown, summarize
 from bench.harness import RunConfig, RunResult, run_closed_loop, run_open_loop
 from bench.pricing import PRICING_CHECKED, PRICING_SOURCE, estimate_cost
-from bench.record import RunWriter
+from bench.record import RunWriter, read_run
 from bench.workloads import WORKLOADS
 from llm.concurrency import AdaptiveLimiter, Limiter, StaticLimiter
 from llm.gemini import DEFAULT_MODEL, Gemini, _aclose_genai_client
@@ -478,6 +479,16 @@ async def _run_spec(
                     **{k: v for k, v in result.meta.items() if k != "limiter"},
                 }
             )
+    except BaseException as exc:
+        # Requests already issued were paid for and are already on disk. Without
+        # carrying them out, an abort mid-run made the closing "Actual: N
+        # requests, $X" line understate the spend for the very run that failed —
+        # the case where the reconciliation matters most.
+        with suppress(Exception):
+            _, partial, _ = read_run(path)
+            exc.partial_records = partial
+            exc.partial_path = path
+        raise
     finally:
         # A shared client outlives this run; closing it here would leave every
         # later run in the experiment with a dead connection pool.
@@ -557,8 +568,32 @@ async def run_experiment(
         # spent; the reconciliation matters most precisely when something went
         # wrong, and an exception escaping here used to take the whole
         # "Actual: N requests, $X" line with it.
+        # The aborted run's own requests were paid for too. `_run_spec` reads
+        # back whatever it persisted before failing and attaches it, so the
+        # reconciliation covers the run that failed rather than stopping short
+        # of it — the case where an accurate spend figure matters most.
+        partial = getattr(exc, "partial_records", None) or []
+        if partial:
+            results.append(
+                RunResult(
+                    run_id="aborted",
+                    mode="closed_loop",
+                    records=partial,
+                    started_at=0.0,
+                    ended_at=0.0,
+                    meta={
+                        "label": "aborted-run",
+                        "path": str(getattr(exc, "partial_path", "")),
+                        "aborted": True,
+                    },
+                    health_warnings=["run aborted; these records are partial"],
+                )
+            )
         print(f"\n⚠️  experiment aborted after {len(results)} run(s): {type(exc).__name__}: {exc}")
-        print("    Records already written to disk are intact; totals below cover them only.")
+        print(
+            f"    Recovered {len(partial)} record(s) from the aborted run; "
+            "totals below include them."
+        )
     finally:
         if warmup_records:
             results.append(

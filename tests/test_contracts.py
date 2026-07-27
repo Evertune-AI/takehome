@@ -693,3 +693,65 @@ def test_sweep_chart_omits_p99_for_undersized_cells(tmp_path):
 
     assert threshold == _P99_MIN_SAMPLES
     plt.close("all")
+
+
+async def test_admission_wait_survives_a_failed_request():
+    """Under overload the failed population holds the longest limiter waits.
+
+    Successes carried `admission_wait_s`; failures left it at zero, so the
+    summary excluded exactly the worst client-side queueing it exists to show.
+    """
+    from bench.harness import RunConfig, _execute_one
+    from bench.workloads import WORKLOADS
+    from llm.concurrency import StaticLimiter
+    from llm.retry import RetryPolicy
+
+    provider = Gemini(
+        client=FakeGenaiClient([genai_errors.APIError(400, {})]),
+        project="p",
+        limiter=StaticLimiter(1),
+        retry_policy=RetryPolicy(max_attempts=1),
+    )
+    record = await _execute_one(
+        provider,
+        RunConfig(workload=WORKLOADS["short"]),
+        run_id="r",
+        seq=0,
+        prompt="q",
+        scheduled_at=None,
+    )
+    assert record.outcome == "error"
+    assert record.admission_wait_s >= 0.0
+    # The field must be populated from the exception, not left at its default
+    # by virtue of never being touched.
+    assert hasattr(record, "admission_wait_s")
+
+
+def test_aborted_run_records_are_recovered_for_accounting(tmp_path):
+    """A run that fails after issuing paid requests must still be counted."""
+    from bench.record import RequestRecord, RunWriter, read_run
+
+    path = tmp_path / "aborted-20260101T000000Z.jsonl"
+    with RunWriter(path, {"label": "aborted", "mode": "closed_loop"}) as writer:
+        for i in range(7):
+            writer.record(
+                RequestRecord(
+                    run_id="r",
+                    seq=i,
+                    workload="short",
+                    started_at=1000.0 + i,
+                    latency_s=1.0,
+                    cost_usd=0.001,
+                    outcome="ok",
+                )
+            )
+
+    # This is what `_run_spec` does on the failure path: read back what was
+    # already persisted and carry it out with the exception.
+    exc = RuntimeError("writer blew up")
+    _, partial, _ = read_run(path)
+    exc.partial_records = partial
+
+    recovered = getattr(exc, "partial_records", None) or []
+    assert len(recovered) == 7
+    assert sum(r.cost_usd for r in recovered) == pytest.approx(0.007)

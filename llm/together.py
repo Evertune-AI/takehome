@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import time
+from contextlib import suppress
 from typing import Any
 
 from together import AsyncTogether
@@ -105,17 +106,23 @@ class Together(LLM):
 
         async with self._limiter.slot():
             admitted = time.perf_counter()
-            response, outcome = await with_retries(
-                attempt,
-                self._retry_policy,
-                # 429 only: transport failures are frequently client-side under
-                # load, and treating them as backend congestion makes the
-                # limiter throttle itself in response to its own exhaustion.
-                on_retryable=lambda exc: (
-                    self._limiter.on_throttle() if exc.status_code == 429 else None
-                ),
-                on_success=self._limiter.on_success,
-            )
+            try:
+                response, outcome = await with_retries(
+                    attempt,
+                    self._retry_policy,
+                    # 429 only: transport failures are frequently client-side under
+                    # load, and treating them as backend congestion makes the
+                    # limiter throttle itself in response to its own exhaustion.
+                    on_retryable=lambda exc: (
+                        self._limiter.on_throttle() if exc.status_code == 429 else None
+                    ),
+                    on_success=self._limiter.on_success,
+                )
+            except BaseException as exc:
+                # See llm/gemini.py: failures hold the longest admission waits.
+                with suppress(AttributeError):
+                    exc.admission_wait_s = admitted - started
+                raise
 
         choice = (getattr(response, "choices", None) or [None])[0]
         message = getattr(choice, "message", None)

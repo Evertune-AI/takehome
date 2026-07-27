@@ -35,6 +35,7 @@ from __future__ import annotations
 import asyncio
 import os
 import time
+from contextlib import suppress
 from typing import Any
 
 import httpx
@@ -191,12 +192,21 @@ class Gemini(LLM):
                 """One try: the response plus TTFT, or a classified exception."""
                 return await call(request, config, started)
 
-            (response, ttft_s), outcome = await with_retries(
-                attempt,
-                self._retry_policy,
-                on_retryable=self._on_retryable,
-                on_success=self._limiter.on_success,
-            )
+            try:
+                (response, ttft_s), outcome = await with_retries(
+                    attempt,
+                    self._retry_policy,
+                    on_retryable=self._on_retryable,
+                    on_success=self._limiter.on_success,
+                )
+            except BaseException as exc:
+                # Carry the wait out with the failure. Under overload the failed
+                # population holds the *longest* admission waits, so dropping it
+                # here made `Summary.admission_wait` exclude precisely the worst
+                # client-side queueing it exists to measure.
+                with suppress(AttributeError):
+                    exc.admission_wait_s = admitted - started
+                raise
 
         return self._to_completion(
             response,

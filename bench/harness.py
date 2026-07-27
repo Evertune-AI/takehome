@@ -122,6 +122,10 @@ async def _execute_one(
         record.retry_count = outcome.retry_count
         record.retry_status_codes = outcome.status_codes
         record.backoff_s = outcome.backoff_s
+        # Providers attach this to the exception for the same reason the retry
+        # history is attached: the failed population is where the longest waits
+        # are, and excluding it understates client-side queueing.
+        record.admission_wait_s = getattr(exc, "admission_wait_s", 0.0)
 
     try:
         completion = await provider.complete(config.request_for(prompt))
