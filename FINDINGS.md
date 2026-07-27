@@ -147,12 +147,12 @@ errors are not lurking behind an fd ceiling.
 
 ### Coordinated omission: the detector was built, then never loaded hard enough
 
-| Rate | p50 | p99 | Arrival queue delay p99 |
-| ---: | ---: | ---: | ---: |
-| 1 rps | 0.93s | 2.23s | 0.016s |
-| 2 rps | 0.93s | 2.29s | 0.000s |
-| 4 rps | 0.95s | 2.30s | 0.000s |
-| 8 rps | 0.91s | 2.21s | 0.000s |
+| Rate | Achieved | p50 | p99 | Arrival queue delay p99 |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 rps | 50.0/min | 0.93s | 2.23s | 0.016s |
+| 2 rps | 97.0/min | 0.93s | 2.29s | 0.000s |
+| 4 rps | 223.0/min | 0.95s | 2.30s | 0.000s |
+| 8 rps | 448.1/min | 0.91s | 2.21s | 0.000s |
 
 I built an open-loop driver (Poisson arrivals, independent of service state)
 specifically to catch closed-loop testing flattering the tail, and argued it
@@ -268,10 +268,17 @@ own experiment before it was a finding.
 
 | Cause | `finish_reason` | Text? | Billed? | Observed here |
 | --- | --- | --- | --- | --- |
-| Thinking consumed the output budget | `MAX_TOKENS` | fragment | Yes | **247 times** |
-| Answer longer than the cap | `MAX_TOKENS` | partial | Yes | included above |
+| Thinking consumed the output budget | `MAX_TOKENS` | fragment | Yes | **219 times** |
+| Answer longer than the cap, thinking off | `MAX_TOKENS` | partial | Yes | **28 times** |
 | Safety / recitation / blocklist / SPII | `SAFETY` etc. | No | Partly | **never** |
 | Prompt rejected before generation | *(no candidate)* | No | — | **never** |
+
+The first two rows share a `finish_reason` but are different bugs with
+different fixes, so they are counted separately: 219 truncations came from runs
+with a thinking budget set, and 28 from `payload-tight_budget`, which had
+thinking fully disabled and simply asked for more answer than its 64-token cap
+allowed. Reporting the 247 total against the thinking row would have attributed
+a cap-sizing problem to reasoning.
 
 Being straight about the last column: **in 15,826 requests I observed exactly
 two outcomes — 15,579 `ok` and 247 `truncated`.** No safety block, no empty

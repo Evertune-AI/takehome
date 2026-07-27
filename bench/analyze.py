@@ -150,7 +150,17 @@ def summarize(
         return summary
 
     summary.requests = len(records)
-    start = min(r.started_at for r in records)
+    # Prefer the run's own start over the first request's.
+    #
+    # Under Poisson arrivals the first request lands some way into the run — 1.86s
+    # into the 1 rps run — and starting the denominator there discards a real
+    # interval of the experiment, inflating the rate (51.6/min reported against
+    # 50.0/min actually offered). Closed-loop runs begin issuing immediately, so
+    # the two agree there.
+    first_request = min(r.started_at for r in records)
+    start = meta.get("started_at") or first_request
+    if start > first_request:  # metadata written after the first record
+        start = first_request
     end = max(r.started_at + r.latency_s for r in records)
     summary.wall_clock_s = max(end - start, 1e-9)
 
@@ -165,8 +175,19 @@ def summarize(
     # per-attempt codes. That over-counted attempts, failures, and 429s by one
     # each per errored request — inflating the offered-attempt error rate, which
     # is the metric this whole module exists to report correctly.
+    # A request that errored had *every* attempt fail; one that succeeded failed
+    # only the attempts it retried.
+    #
+    # Two bugs have lived here. The first over-counted by adding 1 per errored
+    # request on top of the retry events. The over-correction then counted only
+    # retry events — which made a terminal failure (400/401 on the first try,
+    # so one failed attempt and zero retry events) invisible, and a run where
+    # every single request was rejected reported a 0% offered-attempt error
+    # rate. Deriving from `attempts` for failures handles both.
     summary.total_attempts = sum(r.attempts for r in records)
-    summary.failed_attempts = sum(len(r.retry_status_codes) for r in records)
+    summary.failed_attempts = sum(
+        r.attempts if r.outcome == "error" else len(r.retry_status_codes) for r in records
+    )
     summary.offered_attempt_error_rate = summary.failed_attempts / summary.total_attempts
     summary.delivered_failure_rate = 1 - len(successes) / summary.requests
 
@@ -174,6 +195,10 @@ def summarize(
     for record in records:
         for code in record.retry_status_codes:
             codes[str(code)] = codes.get(str(code), 0) + 1
+        # A terminal failure never becomes a retry event, so its status would
+        # otherwise be missing from the breakdown entirely.
+        if record.outcome == "error" and len(record.retry_status_codes) < record.attempts:
+            codes[str(record.status_code)] = codes.get(str(record.status_code), 0) + 1
     summary.retry_status_codes = dict(sorted(codes.items()))
     summary.throttled_attempts = codes.get("429", 0)
     summary.throttle_rate = summary.throttled_attempts / summary.total_attempts

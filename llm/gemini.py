@@ -189,7 +189,7 @@ class Gemini(LLM):
 
             async def attempt() -> tuple[Any, float | None]:
                 """One try: the response plus TTFT, or a classified exception."""
-                return await call(request, config)
+                return await call(request, config, started)
 
             (response, ttft_s), outcome = await with_retries(
                 attempt,
@@ -219,7 +219,10 @@ class Gemini(LLM):
             self._limiter.on_throttle()
 
     async def _call_once(
-        self, request: CompletionRequest, config: genai_types.GenerateContentConfig
+        self,
+        request: CompletionRequest,
+        config: genai_types.GenerateContentConfig,
+        origin: float,
     ) -> tuple[Any, float | None]:
         """Issue one non-streaming request and map its failures onto the taxonomy."""
         try:
@@ -231,15 +234,24 @@ class Gemini(LLM):
         return response, None
 
     async def _stream_once(
-        self, request: CompletionRequest, config: genai_types.GenerateContentConfig
+        self,
+        request: CompletionRequest,
+        config: genai_types.GenerateContentConfig,
+        origin: float,
     ) -> tuple[Any, float | None]:
         """Stream, returning the final chunk plus time-to-first-token.
+
+        TTFT is measured from `origin` — the start of `complete()` — not from
+        the start of this attempt, so it includes limiter queueing and any
+        earlier failed attempts. That matches how it is reported: as the delay a
+        caller actually perceives before the first visible character. Timing
+        from inside the attempt would quietly exclude exactly the client-side
+        waiting that appears under load.
 
         Only chunks carrying visible text count toward TTFT. Vertex emits
         metadata-only chunks first, and treating those as "first token" would
         report a TTFT the user never perceived.
         """
-        started = time.perf_counter()
         ttft_s: float | None = None
         chunks: list[Any] = []
         try:
@@ -249,7 +261,7 @@ class Gemini(LLM):
             async for chunk in stream:
                 chunks.append(chunk)
                 if ttft_s is None and _extract_text(chunk):
-                    ttft_s = time.perf_counter() - started
+                    ttft_s = time.perf_counter() - origin
         except Exception as exc:
             _reraise(exc)
 

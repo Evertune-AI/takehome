@@ -412,6 +412,17 @@ async def _run_spec(
                     duration_s=spec.duration_s,
                     writer=writer,
                 )
+
+            # Still inside the writer's context: post-run findings have to reach
+            # the file, or a re-analysis cannot see that this run was degraded.
+            writer.finalize(
+                {
+                    "mode": result.mode,
+                    "ended_at": result.ended_at,
+                    "health_warnings": result.health_warnings,
+                    **{k: v for k, v in result.meta.items() if k != "limiter"},
+                }
+            )
     finally:
         # A shared client outlives this run; closing it here would leave every
         # later run in the experiment with a dead connection pool.

@@ -133,6 +133,16 @@ class RunWriter:
         """A client-health sample from the probe."""
         self._write({"_type": "sample", **payload})
 
+    def finalize(self, payload: dict[str, Any]) -> None:
+        """Append metadata only known once the run has finished.
+
+        Health warnings and dropped-arrival counts are produced after the last
+        request lands. Without a second metadata line they exist only in the
+        in-memory result, so re-analyzing the archived file later would treat a
+        run whose offered load was silently truncated as perfectly valid.
+        """
+        self._write({"_type": "meta", **payload})
+
     def close(self) -> None:
         """Close the underlying file if it is still open."""
         if not self._fh.closed:
@@ -179,7 +189,9 @@ def read_run(source: Any) -> tuple[dict[str, Any], list[RequestRecord], list[dic
         payload = json.loads(line)
         kind = payload.pop("_type", "request")
         if kind == "meta":
-            meta = payload
+            # Merge rather than replace: runs write a metadata line up front and
+            # another once post-run warnings are known.
+            meta.update(payload)
         elif kind == "sample":
             samples.append(payload)
         else:

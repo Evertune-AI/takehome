@@ -153,8 +153,33 @@ async def with_retries(
 
     while True:
         attempt += 1
+        remaining = policy.max_elapsed_s - (monotonic() - started)
+        if remaining <= 0:
+            raise RetryableError(
+                f"retry budget of {policy.max_elapsed_s}s exhausted before attempt {attempt}"
+            )
         try:
-            result = await fn()
+            # Bound the call itself, not just the sleeps between calls. Checking
+            # only before a backoff meant a single hung attempt could run to the
+            # transport timeout (120s for Gemini) despite a 60s retry budget, so
+            # the advertised deadline was not one.
+            async with asyncio.timeout(remaining):
+                result = await fn()
+        except TimeoutError as exc:
+            timed_out = RetryableError(f"attempt exceeded remaining budget of {remaining:.1f}s")
+            timed_out.retry_outcome = RetryOutcome(
+                attempts=attempt,
+                events=(
+                    *events,
+                    RetryEvent(
+                        attempt=attempt,
+                        status_code=None,
+                        error_class="TimeoutError",
+                        delay_s=0.0,
+                    ),
+                ),
+            )
+            raise timed_out from exc
         except RetryableError as exc:
             if on_retryable is not None:
                 on_retryable(exc)

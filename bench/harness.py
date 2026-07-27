@@ -139,6 +139,21 @@ async def _execute_one(
     return record
 
 
+def _collect_failure(
+    tasks: set[asyncio.Task[None]], failures: list[BaseException]
+) -> Callable[[asyncio.Task[None]], None]:
+    """Done-callback that records a task's exception before discarding it."""
+
+    def callback(task: asyncio.Task[None]) -> None:
+        tasks.discard(task)
+        if not task.cancelled():
+            exc = task.exception()
+            if exc is not None:
+                failures.append(exc)
+
+    return callback
+
+
 @dataclass
 class RunResult:
     """Everything one run produced: its records, timing, and health warnings."""
@@ -252,6 +267,8 @@ async def run_open_loop(
     started = time.time()
     started_perf = time.perf_counter()
 
+    task_failures: list[BaseException] = []
+
     async def issue(seq: int, prompt: str, scheduled_at: float) -> None:
         record = await _execute_one(
             provider, config, run_id=run_id, seq=seq, prompt=prompt, scheduled_at=scheduled_at
@@ -288,13 +305,23 @@ async def run_open_loop(
             scheduled_wall = started + (next_arrival - started_perf)
             task = asyncio.create_task(issue(seq, next(prompts), scheduled_wall))
             tasks.add(task)
-            task.add_done_callback(tasks.discard)
+            # Retrieve the exception here as well as discarding the task. The
+            # discard removes it from the set before the final gather can see
+            # it, so a failure in `writer.record` (a full disk, say) would
+            # otherwise leave the run reporting success with incomplete data.
+            task.add_done_callback(_collect_failure(tasks, task_failures))
             seq += 1
 
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
 
     warnings = probe.health_warnings()
+    if task_failures:
+        warnings.append(
+            f"{len(task_failures)} request task(s) failed outside the request itself "
+            f"(first: {type(task_failures[0]).__name__}: {task_failures[0]}) — "
+            f"the persisted records for this run are incomplete"
+        )
     if dropped:
         warnings.append(
             f"{dropped} arrivals dropped at the max_in_flight={max_in_flight} safety "

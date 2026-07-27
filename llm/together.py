@@ -104,6 +104,7 @@ class Together(LLM):
                 _reraise(exc)
 
         async with self._limiter.slot():
+            admitted = time.perf_counter()
             response, outcome = await with_retries(
                 attempt,
                 self._retry_policy,
@@ -144,6 +145,7 @@ class Together(LLM):
             raw_finish_reason=raw_reason,
             retry_status_codes=tuple(outcome.status_codes),
             backoff_s=outcome.backoff_s,
+            admission_wait_s=admitted - started,
         )
 
     async def aclose(self) -> None:

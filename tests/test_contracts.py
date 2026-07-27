@@ -18,7 +18,7 @@ from google.genai import types as genai_types
 
 from bench.analyze import percentile
 from bench.pricing import PRICING, pricing_for
-from bench.record import outcome_for
+from bench.record import RequestRecord, outcome_for
 from bench.run import EXPERIMENTS, build_plan
 from bench.run import main as run_main
 from llm.errors import RetryableError, TerminalError
@@ -253,3 +253,120 @@ def test_duration_bounded_runs_are_flagged_as_unreliable_estimates():
     from bench.run import render_plan
 
     assert "estimate" in render_plan(build_plan("soak")).lower()
+
+
+# ------------------------------------- regressions caught by PR code review
+
+
+def test_terminal_failures_count_toward_the_offered_error_rate():
+    """A run where every request is rejected must not report 0% errors.
+
+    Terminal failures (400/401) produce one failed attempt and zero retry
+    events. Counting only retry events made them invisible — the exact opposite
+    of the over-counting bug that preceded it.
+    """
+    from bench.analyze import summarize
+
+    records = [
+        RequestRecord(
+            run_id="r",
+            seq=i,
+            workload="short",
+            started_at=1000.0,
+            latency_s=0.1,
+            outcome="error",
+            error_class="TerminalError",
+            status_code=400,
+            attempts=1,
+        )
+        for i in range(5)
+    ]
+    summary = summarize(records)
+
+    assert summary.delivered_failure_rate == 1.0
+    assert summary.offered_attempt_error_rate == 1.0, "every attempt failed"
+    assert summary.failed_attempts == 5
+    assert summary.retry_status_codes == {"400": 5}, "terminal status must appear"
+
+
+def test_exhausted_retries_are_not_double_counted():
+    """The other direction: three failed attempts is three, not four."""
+    from bench.analyze import summarize
+
+    summary = summarize(
+        [
+            RequestRecord(
+                run_id="r",
+                seq=0,
+                workload="short",
+                started_at=1000.0,
+                latency_s=1.0,
+                outcome="error",
+                status_code=429,
+                attempts=3,
+                retry_status_codes=[429, 429, 429],
+            )
+        ]
+    )
+    assert summary.total_attempts == 3
+    assert summary.failed_attempts == 3
+    assert summary.retry_status_codes == {"429": 3}
+
+
+def test_open_loop_throughput_uses_the_run_start_not_the_first_arrival():
+    """Poisson arrivals start late; measuring from the first one inflates the rate."""
+    from bench.analyze import summarize
+
+    records = [
+        RequestRecord(
+            run_id="r",
+            seq=i,
+            workload="short",
+            started_at=1010.0 + i,
+            latency_s=0.0,
+            output_tokens=1,
+        )
+        for i in range(10)
+    ]
+    from_first = summarize(records)
+    from_start = summarize(records, meta={"started_at": 1000.0, "mode": "open_loop"})
+
+    assert from_start.wall_clock_s > from_first.wall_clock_s
+    assert from_start.goodput_rps < from_first.goodput_rps
+
+
+async def test_retry_budget_bounds_the_attempt_itself():
+    """A hung attempt must not outlive the advertised total budget.
+
+    The deadline used to be checked only before backoff sleeps, so one slow call
+    could run to the transport timeout regardless of `max_elapsed_s`.
+    """
+    import asyncio as _asyncio
+
+    from llm.retry import RetryPolicy, with_retries
+
+    async def hangs():
+        await _asyncio.sleep(10)
+
+    started = _asyncio.get_running_loop().time()
+    with pytest.raises(RetryableError, match="budget"):
+        await with_retries(hangs, RetryPolicy(max_attempts=3, max_elapsed_s=0.2))
+    assert _asyncio.get_running_loop().time() - started < 2.0, "did not honor the budget"
+
+
+def test_run_writer_finalize_is_merged_on_read(tmp_path):
+    """Post-run warnings must survive into the file, not just the in-memory result."""
+    from bench.record import RunWriter, read_run
+
+    path = tmp_path / "run.jsonl"
+    with RunWriter(path, {"label": "x", "mode": "open_loop"}) as writer:
+        writer.record(
+            RequestRecord(run_id="r", seq=0, workload="short", started_at=1.0, latency_s=1.0)
+        )
+        writer.finalize({"health_warnings": ["dropped 12 arrivals"], "dropped_arrivals": 12})
+
+    meta, records, _ = read_run(path)
+    assert meta["label"] == "x", "the original metadata must survive the merge"
+    assert meta["dropped_arrivals"] == 12
+    assert meta["health_warnings"] == ["dropped 12 arrivals"]
+    assert len(records) == 1
