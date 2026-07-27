@@ -114,6 +114,14 @@ async def test_tight_budget_with_thinking_yields_no_text(provider):
     )
 
     assert completion.finish_reason is FinishReason.MAX_TOKENS
+    # The point of this test is the *no text* part. `ok` is False for any
+    # MAX_TOKENS completion whether or not text came back, so asserting it alone
+    # would still pass if Vertex began returning a partial answer here — which
+    # is exactly the response-shape change worth learning about loudly.
+    assert completion.answer is None, (
+        f"expected no visible text, got {completion.answer!r}; "
+        "the HTTP-200-with-no-answer shape this pins may have changed"
+    )
     assert not completion.ok
     assert completion.usage.output_tokens > 0, "billed despite returning nothing usable"
 

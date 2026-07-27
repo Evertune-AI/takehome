@@ -327,19 +327,26 @@ def _fmt(value: float, digits: int = 2, suffix: str = "") -> str:
 _P99_MIN_SAMPLES = 300
 
 
+def _pct_row(name: str, series: dict[str, float]) -> str:
+    """One percentile row: p50, p95, and p99 only when `n` supports it.
+
+    Every rendered percentile goes through here. Gating just the headline
+    latency row left a summary printing `n/a` for its overall p99 beside a
+    confidently-stated no-retry p99 drawn from essentially the same 50 samples —
+    the rule applied to one row and not its siblings.
+    """
+    n = int(series.get("n", 0))
+    p99 = f"{_fmt(series.get('p99', float('nan')))}s" if n >= _P99_MIN_SAMPLES else f"n/a (n={n})"
+    return (
+        f"| {name} p50 / p95 / p99 (n={n}) | "
+        f"{_fmt(series.get('p50', float('nan')))}s / "
+        f"{_fmt(series.get('p95', float('nan')))}s / {p99} |"
+    )
+
+
 def _latency_row(summary: Summary) -> str:
     """Latency percentiles, with n, suppressing p99 when the sample is too small."""
-    n = int(summary.latency.get("n", 0))
-    p99 = (
-        f"{_fmt(summary.latency.get('p99', float('nan')))}s"
-        if n >= _P99_MIN_SAMPLES
-        else f"n/a (n={n})"
-    )
-    return (
-        f"| Latency p50 / p95 / p99 (n={n}) | "
-        f"{_fmt(summary.latency.get('p50', float('nan')))}s / "
-        f"{_fmt(summary.latency.get('p95', float('nan')))}s / {p99} |"
-    )
+    return _pct_row("Latency", summary.latency)
 
 
 def render_markdown(summary: Summary) -> str:
@@ -360,7 +367,7 @@ def render_markdown(summary: Summary) -> str:
         f"| 429 attempts | {summary.throttled_attempts} ({_fmt(summary.throttle_rate * 100, 1, '%')}) |",
         f"| 5xx attempts | {summary.server_error_attempts} |",
         _latency_row(summary),
-        f"| Latency p99, no-retry only | {_fmt(summary.latency_clean.get('p99', float('nan')))}s |",
+        _pct_row("Service time (no retry, minus our waits)", summary.latency_clean),
         f"| Reasoning share of output tokens | {_fmt(summary.reasoning_share * 100, 1, '%')} |",
         f"| Cost | ${_fmt(summary.cost_usd, 4)} total, "
         f"${_fmt(summary.cost_per_success_usd, 5)}/successful answer |",
@@ -380,16 +387,9 @@ def render_markdown(summary: Summary) -> str:
             f"{_fmt(summary.ttft.get('p95', float('nan')))}s |"
         )
     if summary.admission_wait:
-        lines.append(
-            f"| Limiter admission wait p50 / p99 | "
-            f"{_fmt(summary.admission_wait.get('p50', float('nan')))}s / "
-            f"{_fmt(summary.admission_wait.get('p99', float('nan')))}s |"
-        )
+        lines.append(_pct_row("Limiter admission wait", summary.admission_wait))
     if summary.queue_delay:
-        lines.append(
-            f"| Arrival queue delay p50 / p99 | {_fmt(summary.queue_delay.get('p50', float('nan')))}s / "
-            f"{_fmt(summary.queue_delay.get('p99', float('nan')))}s |"
-        )
+        lines.append(_pct_row("Arrival queue delay", summary.queue_delay))
     if summary.reasoning_latency_corr is not None:
         lines.append(
             f"| Latency vs reasoning tokens | r={_fmt(summary.reasoning_latency_corr)}, "

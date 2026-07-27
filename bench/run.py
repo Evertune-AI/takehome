@@ -629,10 +629,16 @@ async def run_experiment(
                 )
             )
         if shared_client is not None:
-            # Uses the provider's helper: probing for `close` on the async
-            # client finds nothing (it exposes `aclose`), so the old form left
-            # the shared pool open for the whole process.
-            await _aclose_genai_client(shared_client)
+            # Guarded for the same reason `_run_spec`'s aclose is: this runs in a
+            # `finally`, so an exception here replaces whatever was propagating
+            # and prevents `run_experiment` from returning at all — discarding
+            # every completed run's accounting, after the money was spent. The
+            # non-shared path was fixed one round earlier; this is its sibling.
+            try:
+                await _aclose_genai_client(shared_client)
+            except Exception as close_exc:
+                print(f"⚠️  shared client cleanup failed ({type(close_exc).__name__}: {close_exc});")
+                print("    all completed runs remain counted in the totals below.")
     return results
 
 

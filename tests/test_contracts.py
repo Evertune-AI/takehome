@@ -817,3 +817,42 @@ async def test_cleanup_failure_does_not_discard_run_accounting(monkeypatch, tmp_
     assert len(result.records) == 2
     assert all(r.outcome == "error" for r in result.records)
     assert (tmp_path / result.meta["path"].split("/")[-1]).exists()
+
+
+def test_every_percentile_row_honors_the_sample_size_rule():
+    """The rule had to be applied three times before it covered every row.
+
+    Gating only the headline latency row produced a summary printing `n/a` for
+    its overall p99 beside a confidently-stated no-retry p99 from the same 50
+    samples. This asserts no rendered row escapes the guard.
+    """
+    import re
+
+    from bench.analyze import _P99_MIN_SAMPLES, render_markdown, summarize
+
+    small = summarize(
+        [
+            RequestRecord(
+                run_id="r",
+                seq=i,
+                workload="short",
+                started_at=1000.0 + i,
+                latency_s=1.0,
+                admission_wait_s=0.1,
+                scheduled_at=1000.0 + i,
+                queue_delay_s=0.01,
+                outcome="ok",
+            )
+            for i in range(_P99_MIN_SAMPLES - 1)
+        ]
+    )
+    rendered = render_markdown(small)
+
+    # Every row that names p99 must either show n/a or state an n >= threshold.
+    for line in rendered.splitlines():
+        if "p99" not in line or "|" not in line:
+            continue
+        match = re.search(r"\(n=(\d+)\)", line)
+        assert match, f"percentile row without an n: {line}"
+        if int(match.group(1)) < _P99_MIN_SAMPLES:
+            assert "n/a" in line, f"p99 published below the threshold: {line}"
