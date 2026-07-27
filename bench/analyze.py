@@ -90,6 +90,8 @@ class Summary:
     latency_retried: dict[str, float] = field(default_factory=dict)
     ttft: dict[str, float] = field(default_factory=dict)
     queue_delay: dict[str, float] = field(default_factory=dict)
+    admission_wait: dict[str, float] = field(default_factory=dict)
+    """Time blocked on our own limiter. The signal `queue_delay` cannot see."""
     backoff_s_total: float = 0.0
 
     input_tokens: int = 0
@@ -102,7 +104,14 @@ class Summary:
     cost_usd: float = 0.0
     cost_per_success_usd: float = 0.0
     wasted_cost_usd: float = 0.0
-    """Spend on requests that produced no usable answer."""
+    """Spend on requests that produced no usable answer.
+
+    A **floor**, not a total: a request that errored has no usage attached, so
+    tokens the model generated before the failure are not counted. See
+    `unpriced_failures`."""
+    unpriced_failures: int = 0
+    """Failed requests contributing $0 because no usage survived the exception.
+    A non-zero value means `wasted_cost_usd` understates the waste."""
     waste_share: float = 0.0
 
     reasoning_latency_corr: float | None = None
@@ -188,7 +197,9 @@ def summarize(
     summary.failed_attempts = sum(
         r.attempts if r.outcome == "error" else len(r.retry_status_codes) for r in records
     )
-    summary.offered_attempt_error_rate = summary.failed_attempts / summary.total_attempts
+    summary.offered_attempt_error_rate = (
+        summary.failed_attempts / summary.total_attempts if summary.total_attempts else 0.0
+    )
     summary.delivered_failure_rate = 1 - len(successes) / summary.requests
 
     codes: dict[str, int] = {}
@@ -201,7 +212,9 @@ def summarize(
             codes[str(record.status_code)] = codes.get(str(record.status_code), 0) + 1
     summary.retry_status_codes = dict(sorted(codes.items()))
     summary.throttled_attempts = codes.get("429", 0)
-    summary.throttle_rate = summary.throttled_attempts / summary.total_attempts
+    summary.throttle_rate = (
+        summary.throttled_attempts / summary.total_attempts if summary.total_attempts else 0.0
+    )
     summary.server_error_attempts = sum(
         n for c, n in codes.items() if c.isdigit() and 500 <= int(c) < 600
     )
@@ -230,6 +243,9 @@ def summarize(
     if queue_delays:
         summary.queue_delay = _percentiles(queue_delays)
     summary.backoff_s_total = sum(r.backoff_s for r in records)
+    admission = [r.admission_wait_s for r in records if r.admission_wait_s]
+    if admission:
+        summary.admission_wait = _percentiles(admission)
 
     summary.input_tokens = sum(r.input_tokens for r in records)
     summary.output_tokens = sum(r.output_tokens for r in records)
@@ -240,6 +256,7 @@ def summarize(
 
     summary.cost_usd = sum(r.cost_usd for r in records)
     summary.wasted_cost_usd = sum(r.cost_usd for r in records if not r.succeeded)
+    summary.unpriced_failures = sum(1 for r in records if r.outcome == "error" and not r.cost_usd)
     if summary.cost_usd:
         summary.waste_share = summary.wasted_cost_usd / summary.cost_usd
     if successes:
@@ -269,6 +286,28 @@ def _fmt(value: float, digits: int = 2, suffix: str = "") -> str:
     return f"{value:.{digits}f}{suffix}"
 
 
+# Below this many samples a nearest-rank p99 is the second-largest observation,
+# i.e. one outlier away from meaningless. AGENTS.md states the rule; this is
+# where it is enforced, because the renderer used to print p99 unconditionally
+# and the committed archive contains runs whose p99 rests on n=1.
+_P99_MIN_SAMPLES = 300
+
+
+def _latency_row(summary: Summary) -> str:
+    """Latency percentiles, with n, suppressing p99 when the sample is too small."""
+    n = int(summary.latency.get("n", 0))
+    p99 = (
+        f"{_fmt(summary.latency.get('p99', float('nan')))}s"
+        if n >= _P99_MIN_SAMPLES
+        else f"n/a (n={n})"
+    )
+    return (
+        f"| Latency p50 / p95 / p99 (n={n}) | "
+        f"{_fmt(summary.latency.get('p50', float('nan')))}s / "
+        f"{_fmt(summary.latency.get('p95', float('nan')))}s / {p99} |"
+    )
+
+
 def render_markdown(summary: Summary) -> str:
     """Render a summary as the markdown table used in the write-up."""
     lines = [
@@ -286,21 +325,31 @@ def render_markdown(summary: Summary) -> str:
         f"({summary.requests - summary.outcomes.get('ok', 0)}/{summary.requests} requests) |",
         f"| 429 attempts | {summary.throttled_attempts} ({_fmt(summary.throttle_rate * 100, 1, '%')}) |",
         f"| 5xx attempts | {summary.server_error_attempts} |",
-        f"| Latency p50 / p95 / p99 | {_fmt(summary.latency.get('p50', float('nan')))}s / "
-        f"{_fmt(summary.latency.get('p95', float('nan')))}s / "
-        f"{_fmt(summary.latency.get('p99', float('nan')))}s |",
+        _latency_row(summary),
         f"| Latency p99, no-retry only | {_fmt(summary.latency_clean.get('p99', float('nan')))}s |",
         f"| Reasoning share of output tokens | {_fmt(summary.reasoning_share * 100, 1, '%')} |",
         f"| Cost | ${_fmt(summary.cost_usd, 4)} total, "
         f"${_fmt(summary.cost_per_success_usd, 5)}/successful answer |",
         f"| Wasted spend | ${_fmt(summary.wasted_cost_usd, 4)} "
-        f"({_fmt(summary.waste_share * 100, 1, '%')}) |",
+        f"({_fmt(summary.waste_share * 100, 1, '%')})"
+        + (
+            f", {summary.unpriced_failures} failure(s) unpriced"
+            if summary.unpriced_failures
+            else ""
+        )
+        + " |",
     ]
 
     if summary.ttft:
         lines.append(
             f"| TTFT p50 / p95 | {_fmt(summary.ttft.get('p50', float('nan')))}s / "
             f"{_fmt(summary.ttft.get('p95', float('nan')))}s |"
+        )
+    if summary.admission_wait:
+        lines.append(
+            f"| Limiter admission wait p50 / p99 | "
+            f"{_fmt(summary.admission_wait.get('p50', float('nan')))}s / "
+            f"{_fmt(summary.admission_wait.get('p99', float('nan')))}s |"
         )
     if summary.queue_delay:
         lines.append(

@@ -490,7 +490,22 @@ def _classify(exc: Exception) -> Exception:
             return RetryableError(message, status_code=code, retry_after=_retry_after_from(exc))
         return TerminalError(message, status_code=code)
 
-    if isinstance(exc, (httpx.TimeoutException, httpx.ConnectError, httpx.RemoteProtocolError)):
+    if isinstance(
+        exc,
+        (
+            httpx.TimeoutException,
+            httpx.ConnectError,
+            httpx.RemoteProtocolError,
+            # A connection reset under load surfaces as ReadError/WriteError,
+            # and pool starvation as PoolTimeout. Omitting them meant the
+            # comment below was false: those failures fell through unclassified,
+            # so they terminated the request instead of retrying *and* escaped
+            # the taxonomy the harness accounts against.
+            httpx.ReadError,
+            httpx.WriteError,
+            httpx.PoolTimeout,
+        ),
+    ):
         # Connection-level failures are frequently *client*-side under load
         # (file-descriptor exhaustion, pool starvation). Retryable, but the
         # harness records them separately so they are not misread as vendor

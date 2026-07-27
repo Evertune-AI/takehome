@@ -7,7 +7,7 @@ Only the non-obvious things are here; the rest is in [README.md](README.md) and
 ## Commands
 
 ```bash
-python -m pytest -q                                  # 96 offline tests, no network
+python -m pytest -q                                  # 112 offline tests, no network
 RUN_LIVE_TESTS=1 python -m pytest -m live -q         # hits Vertex, costs money
 ruff check . && ruff format --check .
 python -m bench.run --experiment sweep               # dry run: prints cost, spends nothing
@@ -34,6 +34,13 @@ near-zero error rate while the backend sheds load. Retries belong in
 no usable text on safety blocks and on `MAX_TOKENS`-during-thinking. Do not add
 `or ""` at a call site; branch on `finish_reason`, or use `.text` if you want it
 to raise.
+
+**Every exit path must carry its accounting.** `with_retries` attaches a
+`RetryOutcome` to any escaping exception, and the harness reads it in *both*
+except branches. Four separate bugs came from one path forgetting: each time, a
+failed request reported "one attempt, no failures" and its 429s vanished from
+the offered-attempt error rate. If you add a raise or an except, check what it
+loses.
 
 **Report both error rates, never one.** Offered-attempt (failed attempts / all
 attempts — what the service did) and delivered-failure (requests with no usable

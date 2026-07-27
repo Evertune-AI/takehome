@@ -492,3 +492,138 @@ def test_adaptive_limiter_clamps_its_starting_limit():
     assert AdaptiveLimiter(limit=100, max_limit=10).limit == 10
     assert AdaptiveLimiter(limit=1, min_limit=8, max_limit=64).limit == 8
     assert AdaptiveLimiter(limit=16, min_limit=1, max_limit=64).limit == 16
+
+
+async def test_unclassified_error_keeps_retry_history_in_the_record():
+    """The seam the earlier tests missed: retry.py attaches, the harness dropped.
+
+    A parse error is not in the taxonomy, so it reached the harness's generic
+    branch, which set only `error_class` — deleting the two preceding 429s from
+    the offered-attempt error rate.
+    """
+    from bench.analyze import summarize
+    from bench.harness import RunConfig, _execute_one
+    from bench.workloads import WORKLOADS
+    from llm.concurrency import StaticLimiter
+    from llm.retry import RetryPolicy
+
+    provider = Gemini(
+        client=FakeGenaiClient(
+            [
+                genai_errors.APIError(429, {}),
+                genai_errors.APIError(429, {}),
+                KeyError("candidates"),  # unclassified: not retryable, not an LLMError
+            ]
+        ),
+        project="p",
+        limiter=StaticLimiter(2),
+        retry_policy=RetryPolicy(max_attempts=5, base_delay_s=0, max_delay_s=0),
+    )
+    record = await _execute_one(
+        provider,
+        RunConfig(workload=WORKLOADS["short"]),
+        run_id="r",
+        seq=0,
+        prompt="q",
+        scheduled_at=None,
+    )
+
+    assert record.outcome == "error"
+    assert record.error_class == "KeyError"
+    assert record.attempts == 3
+    assert record.retry_status_codes == [429, 429]
+    assert summarize([record]).throttled_attempts == 2
+
+
+def test_connection_resets_are_retryable():
+    """A reset used to fall through unclassified, so it never retried."""
+    import httpx
+
+    for exc in (httpx.ReadError("reset"), httpx.WriteError("reset"), httpx.PoolTimeout("full")):
+        assert isinstance(_classify(exc), RetryableError), type(exc).__name__
+
+
+def test_p99_is_suppressed_below_the_sample_size_rule():
+    """AGENTS.md states the rule; the renderer used to ignore it.
+
+    The committed archive contains runs whose p99 rests on a single sample.
+    """
+    from bench.analyze import render_markdown, summarize
+
+    small = summarize(
+        [
+            RequestRecord(run_id="r", seq=i, workload="short", started_at=1000.0 + i, latency_s=1.0)
+            for i in range(50)
+        ]
+    )
+    assert "n/a (n=50)" in render_markdown(small)
+
+    big = summarize(
+        [
+            RequestRecord(run_id="r", seq=i, workload="short", started_at=1000.0 + i, latency_s=1.0)
+            for i in range(400)
+        ]
+    )
+    assert "n/a" not in render_markdown(big)
+    assert "n=400" in render_markdown(big)
+
+
+def test_summarize_survives_zero_attempts():
+    """A record with attempts=0 used to raise ZeroDivisionError."""
+    from bench.analyze import summarize
+
+    summary = summarize(
+        [
+            RequestRecord(
+                run_id="r",
+                seq=0,
+                workload="short",
+                started_at=1.0,
+                latency_s=1.0,
+                outcome="error",
+                attempts=0,
+            )
+        ]
+    )
+    assert summary.offered_attempt_error_rate == 0.0
+    assert summary.throttle_rate == 0.0
+
+
+def test_unpriced_failures_are_flagged_so_wasted_spend_reads_as_a_floor():
+    from bench.analyze import summarize
+
+    summary = summarize(
+        [
+            RequestRecord(
+                run_id="r",
+                seq=0,
+                workload="short",
+                started_at=1.0,
+                latency_s=1.0,
+                outcome="ok",
+                cost_usd=0.003,
+            ),
+            RequestRecord(
+                run_id="r",
+                seq=1,
+                workload="short",
+                started_at=2.0,
+                latency_s=60.0,
+                outcome="error",
+                error_class="RetryableError",
+                cost_usd=0.0,
+            ),
+        ]
+    )
+    assert summary.unpriced_failures == 1
+    assert "unpriced" in __import__("bench.analyze", fromlist=["x"]).render_markdown(summary)
+
+
+def test_only_narrows_the_spending_plan():
+    """Otherwise the estimate-vs-actual reconciliation compares unrelated runs."""
+    from bench.run import build_plan
+
+    full = build_plan("warmsweep")
+    one = build_plan("warmsweep", only="warmsweep-c1")
+    assert one.est_requests < full.est_requests
+    assert one.est_requests == 102, "100 requests + 2 warm-up for a single c=1 arm"

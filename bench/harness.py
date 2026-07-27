@@ -13,9 +13,14 @@ saying what latency a user would see.
 
 **Open loop** — requests are issued on a Poisson arrival schedule, whatever the
 service is doing. Offered load is fixed by the experiment, not negotiated with
-the backend. When the service slows, requests pile up and `queue_delay_s` grows,
-which is the honest signal — the thing that closed-loop testing structurally
-cannot show you. This is the coordinated-omission fix.
+the backend, so a slowing service shows up as work piling up rather than as work
+never offered. That is what closed-loop testing structurally cannot show you.
+
+⚠️ Read `queue_delay_s` and `admission_wait_s` together. `queue_delay_s` is
+stamped at the top of `_execute_one`, *before* the request blocks on the
+limiter, so it sees only asyncio dispatch lag — measured at 2.4ms while requests
+were actually waiting 16.5s. It is not a backpressure detector on its own.
+`admission_wait_s`, recorded inside the limiter slot, is the one that sees it.
 
 Reporting only closed-loop numbers is the most common way a load test flatters
 the system under test, and it is the likeliest explanation for two careful
@@ -95,28 +100,35 @@ async def _execute_one(
         in_flight=provider.limiter.in_flight,
     )
 
-    try:
-        completion = await provider.complete(config.request_for(prompt))
-    except LLMError as exc:
-        # The attempt history of a *failed* request matters at least as much as
-        # a successful one's, so it rides on the exception rather than being
-        # lost. Assigning attempts unconditionally here is deliberate: an
-        # earlier version guarded on `not record.attempts`, which never fired
-        # because the field defaults to 1, so every error was recorded as a
-        # single attempt no matter how many it really made.
+    def record_failure(exc: BaseException) -> None:
+        """Fill in a failed request from whatever the exception carries.
+
+        Shared by both except branches on purpose. They diverged once — the
+        `LLMError` branch read the retry history while the generic branch set
+        only the error class — and the generic branch is not the rare path it
+        looks like: `_classify` does not recognize `httpx.ReadError` or
+        `WriteError`, which is what a connection reset under load actually
+        raises. A request that saw two 429s and then a reset was recorded as one
+        attempt with no status codes, deleting those 429s from the
+        offered-attempt error rate. `outcome_of` accepts any exception, so there
+        is no reason for the two paths to differ.
+        """
         outcome = outcome_of(exc)
         record.latency_s = time.perf_counter() - started_perf
         record.outcome = "error"
         record.error_class = type(exc).__name__
-        record.status_code = exc.status_code
-        record.attempts = outcome.attempts
+        record.status_code = getattr(exc, "status_code", None)
+        record.attempts = max(outcome.attempts, 1)
         record.retry_count = outcome.retry_count
         record.retry_status_codes = outcome.status_codes
         record.backoff_s = outcome.backoff_s
+
+    try:
+        completion = await provider.complete(config.request_for(prompt))
+    except LLMError as exc:
+        record_failure(exc)
     except Exception as exc:
-        record.latency_s = time.perf_counter() - started_perf
-        record.outcome = "error"
-        record.error_class = type(exc).__name__
+        record_failure(exc)
     else:
         record.latency_s = completion.latency_s
         record.ttft_s = completion.ttft_s
@@ -264,6 +276,7 @@ async def run_open_loop(
     records: list[RequestRecord] = []
     tasks: set[asyncio.Task[None]] = set()
     dropped = 0
+    requested = 0
     started = time.time()
     started_perf = time.perf_counter()
 
@@ -298,6 +311,7 @@ async def run_open_loop(
             if sleep_for > 0:
                 await asyncio.sleep(sleep_for)
 
+            requested += 1
             if len(tasks) >= max_in_flight:
                 dropped += 1
                 continue
@@ -337,7 +351,7 @@ async def run_open_loop(
         meta={
             "rate_rps": rate_rps,
             "duration_s": duration_s,
-            "requested_arrivals": seq,
+            "requested_arrivals": requested,
             "dropped_arrivals": dropped,
             "limiter": provider.limiter.describe(),
         },

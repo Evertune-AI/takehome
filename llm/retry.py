@@ -179,6 +179,15 @@ async def with_retries(
                 attempt -= 1  # this attempt was never issued
                 raise RetryableError(f"retry budget of {policy.max_elapsed_s}s exhausted")
             try:
+                # Only arm a real timeout when running on the real clock. Tests
+                # inject a fake `monotonic`, and `asyncio.timeout` always uses
+                # the loop's real clock — so a fake clock near its budget would
+                # arm a real deadline against a slow-but-valid call and kill it.
+                if monotonic is not time.monotonic:
+                    result = await fn()
+                    if on_success is not None:
+                        on_success()
+                    return result, RetryOutcome(attempts=attempt, events=tuple(events))
                 # Bound the call itself, not just the sleeps between calls.
                 # Checking only before a backoff meant a single hung attempt
                 # could run to the transport timeout (120s for Gemini) despite a
@@ -186,6 +195,11 @@ async def with_retries(
                 async with asyncio.timeout(remaining):
                     result = await fn()
             except TimeoutError as exc:
+                # A hung attempt is a failed attempt. The docstring promises
+                # `on_retryable` fires once per failure, and a limiter that
+                # reacts to timeouts would otherwise never hear about them.
+                if on_retryable is not None:
+                    on_retryable(RetryableError("attempt timed out"))
                 events.append(
                     RetryEvent(
                         attempt=attempt,

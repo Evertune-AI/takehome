@@ -10,12 +10,13 @@ lie:
     backend that is serving every request fine after one backoff. Both numbers
     are needed, so both are recorded.
 
-``queue_delay_s``
-    Open-loop only: how late a request started relative to when the arrival
-    schedule said it should. This is the coordinated-omission detector. If the
-    client cannot keep up with the intended rate, latency percentiles are
-    measured against a schedule that quietly slipped, and the tail looks far
-    better than the user's experience.
+``queue_delay_s`` and ``admission_wait_s``
+    Open-loop only: how late a request started relative to its arrival
+    schedule, and how long it then waited for a concurrency slot. Both are
+    needed. ``queue_delay_s`` is stamped before the limiter is touched, so it
+    reflects only asyncio dispatch lag; ``admission_wait_s`` is what grows when
+    the service slows and requests back up. Reading the first alone reports a
+    saturated run as perfectly paced.
 """
 
 from __future__ import annotations

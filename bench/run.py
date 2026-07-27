@@ -265,9 +265,17 @@ class Plan:
     per_spec: list[tuple[str, int, float]] = field(default_factory=list)
 
 
-def build_plan(experiment: str, model: str = DEFAULT_MODEL) -> Plan:
-    """Cost an experiment without issuing any requests."""
+def build_plan(experiment: str, model: str = DEFAULT_MODEL, only: str | None = None) -> Plan:
+    """Cost an experiment without issuing any requests.
+
+    `only` must be applied here as well as at run time. Without it the plan
+    priced the whole experiment while the run issued a single arm, so the
+    closing "Actual: N requests ($X estimated)" reconciliation — the only
+    estimate-versus-actual check there is — compared unrelated numbers.
+    """
     specs = EXPERIMENTS[experiment]()
+    if only:
+        specs = [s for s in specs if s.label == only]
     plan = Plan(experiment=experiment, specs=specs, model=model)
 
     for spec in specs:
@@ -367,7 +375,13 @@ def warmup_requests_for(specs: list[RunSpec]) -> int:
 
 
 async def _warm_up(
-    *, model: str, project: str | None, location: str | None, client: Any, concurrency: int
+    *,
+    model: str,
+    project: str | None,
+    location: str | None,
+    client: Any,
+    concurrency: int,
+    out_dir: Path,
 ) -> list[Any]:
     """Open the connection pool before anything is measured.
 
@@ -380,9 +394,27 @@ async def _warm_up(
     spec = RunSpec(label="warmup", concurrency=concurrency, n_requests=concurrency * 2)
     provider = _make_provider(spec, model, project, location, shared_client=client)
     config = RunConfig(workload=WORKLOADS["short"], reasoning_tokens=0, label="warmup")
-    result = await run_closed_loop(
-        provider, config, concurrency=concurrency, n_requests=concurrency * 2
-    )
+
+    # Persisted like any other run, flagged so analysis can exclude it from
+    # measurements while still seeing the spend. Counting it only in memory left
+    # `bench.analyze` — which the README says produces every number in the
+    # write-up — unable to see 128 paid requests.
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    path = out_dir / f"warmup-{stamp}.jsonl"
+    meta = {
+        "label": "warmup",
+        "mode": "closed_loop",
+        "model": model,
+        "location": location,
+        "workload": "short",
+        "excluded_from_measurements": True,
+        "started_at": time.time(),
+    }
+    with RunWriter(path, meta) as writer:
+        result = await run_closed_loop(
+            provider, config, concurrency=concurrency, n_requests=concurrency * 2, writer=writer
+        )
+        writer.finalize({"ended_at": result.ended_at, "health_warnings": []})
     return result.records
 
 
@@ -491,6 +523,7 @@ async def run_experiment(
             location=location,
             client=shared_client,
             concurrency=peak,
+            out_dir=out_dir,
         )
 
     results = []
@@ -507,11 +540,26 @@ async def run_experiment(
             )
             summary = summarize(
                 result.records,
-                meta={**result.meta, "run_id": result.run_id},
+                meta={
+                    **result.meta,
+                    "run_id": result.run_id,
+                    # Without this the console summary falls back to the first
+                    # request while `bench.analyze` uses the persisted run start,
+                    # so the two disagree on open-loop throughput.
+                    "started_at": result.started_at,
+                },
                 health_warnings=result.health_warnings,
             )
             print(render_markdown(summary))
             results.append(result)
+    except Exception as exc:
+        # Do not let run 5 of 7 discard the accounting for runs 1-4. Money was
+        # spent; the reconciliation matters most precisely when something went
+        # wrong, and an exception escaping here used to take the whole
+        # "Actual: N requests, $X" line with it.
+        print(f"\n⚠️  experiment aborted after {len(results)} run(s): {type(exc).__name__}: {exc}")
+        print("    Records already written to disk are intact; totals below cover them only.")
+    finally:
         if warmup_records:
             results.append(
                 RunResult(
@@ -524,7 +572,6 @@ async def run_experiment(
                     health_warnings=[],
                 )
             )
-    finally:
         if shared_client is not None:
             # Uses the provider's helper: probing for `close` on the async
             # client finds nothing (it exposes `aclose`), so the old form left
@@ -549,7 +596,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=DEFAULT_RESULTS_DIR)
     args = parser.parse_args(argv)
 
-    plan = build_plan(args.experiment, args.model)
+    plan = build_plan(args.experiment, args.model, only=args.only)
     print(render_plan(plan))
 
     if not args.confirm:
