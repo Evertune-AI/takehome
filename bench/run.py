@@ -291,6 +291,16 @@ def build_plan(experiment: str, model: str = DEFAULT_MODEL) -> Plan:
         plan.est_cost_usd += cost
         plan.per_spec.append((spec.label, spec.est_requests, cost))
 
+    # Warm-up requests are paid for too, so they belong in the number that gates
+    # spending rather than being invisible to it.
+    warmup = warmup_requests_for(specs)
+    if warmup:
+        short = WORKLOADS["short"]
+        cost = estimate_cost(model, warmup, short.approx_input_tokens, short.approx_output_tokens)
+        plan.est_requests += warmup
+        plan.est_cost_usd += cost
+        plan.per_spec.insert(0, ("(connection warm-up)", warmup, cost))
+
     return plan
 
 
@@ -349,18 +359,31 @@ def _build_shared_client(project: str, location: str | None) -> Any:
 DEFAULT_TIMEOUT_MS = 120_000
 
 
+def warmup_requests_for(specs: list[RunSpec]) -> int:
+    """How many paid warm-up requests an experiment issues before measuring."""
+    if not any(s.warm_client for s in specs):
+        return 0
+    return max((s.concurrency or 8) for s in specs) * 2
+
+
 async def _warm_up(
     *, model: str, project: str | None, location: str | None, client: Any, concurrency: int
-) -> None:
+) -> list[Any]:
     """Open the connection pool before anything is measured.
 
-    Results are discarded. Without this the first measured level pays TLS
-    handshakes that land in its latency tail and get read as service behavior.
+    Warm-up results are excluded from the *measurements* — that is the point,
+    since these are precisely the requests paying TLS handshakes — but they are
+    real paid requests, so they are returned to be counted in the spend totals.
+    Left unreturned, a warm sweep sent 128 requests that appeared in neither the
+    dry-run estimate nor the reported actuals.
     """
     spec = RunSpec(label="warmup", concurrency=concurrency, n_requests=concurrency * 2)
     provider = _make_provider(spec, model, project, location, shared_client=client)
     config = RunConfig(workload=WORKLOADS["short"], reasoning_tokens=0, label="warmup")
-    await run_closed_loop(provider, config, concurrency=concurrency, n_requests=concurrency * 2)
+    result = await run_closed_loop(
+        provider, config, concurrency=concurrency, n_requests=concurrency * 2
+    )
+    return result.records
 
 
 async def _run_spec(
@@ -457,6 +480,7 @@ async def run_experiment(
     out_dir.mkdir(parents=True, exist_ok=True)  # noqa: ASYNC240
 
     shared_client = None
+    warmup_records: list[Any] = []
     if any(s.warm_client for s in specs) and project:
         peak = max((s.concurrency or 8) for s in specs)
         shared_client = _build_shared_client(project, location)
@@ -488,6 +512,18 @@ async def run_experiment(
             )
             print(render_markdown(summary))
             results.append(result)
+        if warmup_records:
+            results.append(
+                RunResult(
+                    run_id="warmup",
+                    mode="closed_loop",
+                    records=warmup_records,
+                    started_at=0.0,
+                    ended_at=0.0,
+                    meta={"label": "warmup", "excluded_from_measurements": True},
+                    health_warnings=[],
+                )
+            )
     finally:
         if shared_client is not None:
             # Uses the provider's helper: probing for `close` on the async

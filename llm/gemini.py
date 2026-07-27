@@ -243,10 +243,17 @@ class Gemini(LLM):
 
         TTFT is measured from `origin` — the start of `complete()` — not from
         the start of this attempt, so it includes limiter queueing and any
-        earlier failed attempts. That matches how it is reported: as the delay a
-        caller actually perceives before the first visible character. Timing
-        from inside the attempt would quietly exclude exactly the client-side
-        waiting that appears under load.
+        earlier failed attempts. Timing from inside the attempt would quietly
+        exclude exactly the client-side waiting that appears under load.
+
+        ⚠️ This is **service-side** TTFT: when the first visible token reached
+        this process. It is *not* what an end user perceives, because
+        `complete()` buffers the whole stream and returns one `Completion` — no
+        caller can act on the first token, since nothing is yielded until the
+        stream ends. Realizing this as perceived latency needs a streaming
+        interface on the provider, which is deliberately out of scope here (the
+        harness measures whole responses). Treat `ttft_s` as the lower bound
+        that such an interface could deliver.
 
         Only chunks carrying visible text count toward TTFT. Vertex emits
         metadata-only chunks first, and treating those as "first token" would

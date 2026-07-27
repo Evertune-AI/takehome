@@ -155,9 +155,15 @@ async def with_retries(
         attempt += 1
         remaining = policy.max_elapsed_s - (monotonic() - started)
         if remaining <= 0:
-            raise RetryableError(
+            # Carry the attempts already made. Raising a bare error here would
+            # let `outcome_of` fall back to "one attempt, no failures", silently
+            # dropping every preceding 429 from the offered-attempt error rate —
+            # the same class of bug as counting only retry events.
+            exhausted = RetryableError(
                 f"retry budget of {policy.max_elapsed_s}s exhausted before attempt {attempt}"
             )
+            exhausted.retry_outcome = RetryOutcome(attempts=attempt - 1, events=tuple(events))
+            raise exhausted
         try:
             # Bound the call itself, not just the sleeps between calls. Checking
             # only before a backoff meant a single hung attempt could run to the

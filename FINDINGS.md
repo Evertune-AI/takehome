@@ -1,7 +1,10 @@
 # Gemini 2.5 Flash on Vertex AI — integration and load findings
 
-**15,826 live requests across 38 runs, $2.30 of spend, us-central1, in a single
-33-minute window.** Every number below is recomputed from the run data in
+**15,826 recorded requests across 38 runs, ~$2.30 of spend, us-central1, in a
+single 33-minute window.** (Plus ~144 connection warm-up requests, ≈$0.02, which
+were issued and paid for but discarded rather than recorded — the harness now
+counts them; these runs predate that fix, so the totals here are a marginal
+underestimate.) Every number below is recomputed from the run data in
 [`bench/results/runs.zip`](bench/results/):
 
 ```bash
@@ -300,8 +303,18 @@ elsewhere. When thinking consumes 488 of 508 tokens and ~20 visible tokens
 remain, TTFT equals total latency *by construction*. The experiment measured its
 own misconfiguration.
 
-What is measured and does hold: **with thinking off, streaming cuts perceived
-latency 69%** (TTFT p50 0.31s of a 1.01s response, n=40, all successful).
+What is measured and does hold: **with thinking off, the first visible token
+arrives 69% sooner than the complete response** (TTFT p50 0.31s against a 1.01s
+total, n=40, all successful).
+
+One caveat on that number, which I had stated too strongly as "perceived
+latency": `complete()` buffers the whole stream and returns a single
+`Completion`, so **no caller can actually act at 0.31s** — nothing is yielded
+until the stream ends. The measurement is service-side: when the first token
+reached this process. It is the *lower bound* a streaming interface could
+deliver, not a latency anyone experiences today. Exposing that interface is a
+small change and listed under next steps; until then the honest claim is about
+token arrival, not user experience.
 
 The interesting question — whether streaming helps when thinking is on — needs a
 rerun at cap 4096, where ~116 visible tokens remain and a real TTFT gap can
@@ -595,6 +608,8 @@ a guessed throughput. Fixed, and the estimate now derives from measured rate.
 6. **Re-run the open-loop sweep to ~50 rps** with the limiter opened up, using
    `admission_wait_s`. This is the experiment my coordinated-omission section
    should have run.
+6b. **Expose a streaming interface on the provider** so TTFT becomes a latency a
+   caller can actually act on, rather than a service-side lower bound.
 7. **Soak at c=64 for 10 minutes** to find out whether 3,074/min survives
    duration, or whether it is bucket slack.
 8. **Provisioned Throughput**, verified via `traffic_type`. Also evaluate
