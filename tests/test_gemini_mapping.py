@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import pytest
+from conftest import FakeGenaiClient, gemini_response
 from google.genai import errors as genai_errors
 
-from conftest import FakeGenaiClient, gemini_response
 from llm.concurrency import StaticLimiter
 from llm.errors import ContentBlockedError, RetryableError, TerminalError
 from llm.gemini import Gemini
@@ -75,9 +75,7 @@ async def test_truncated_answer_is_distinguished_from_empty():
     assert completion.answer == "partial"
 
 
-@pytest.mark.parametrize(
-    "raw", ["SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"]
-)
+@pytest.mark.parametrize("raw", ["SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"])
 async def test_content_policy_variants_collapse_to_blocked(raw: str):
     provider = make_provider([gemini_response(text=None, finish_reason=raw)])
     completion = await provider.complete(CompletionRequest(question="q"))

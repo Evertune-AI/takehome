@@ -20,12 +20,11 @@ from __future__ import annotations
 import asyncio
 import random
 import time
-from contextlib import contextmanager
-from contextvars import ContextVar
-from dataclasses import dataclass
-from typing import Awaitable, Callable, Iterator, TypeVar
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import TypeVar
 
-from llm.errors import RetryableError
+from llm.errors import LLMError, RetryableError
 
 T = TypeVar("T")
 
@@ -41,29 +40,45 @@ class RetryEvent:
     retry_after: float | None = None
 
 
-_retry_events: ContextVar[list[RetryEvent] | None] = ContextVar(
-    "llm_retry_events", default=None
-)
+@dataclass(frozen=True)
+class RetryOutcome:
+    """What it took to get the result: how many tries, and why each failed.
 
-
-@contextmanager
-def capture_retries() -> Iterator[list[RetryEvent]]:
-    """Collect the retry events of calls made inside this block.
-
-    A ``ContextVar`` rather than a callback parameter because retries happen
-    several frames below the caller, and asyncio gives each task its own copy of
-    the context — so concurrent requests capture their own events without any
-    correlation id being threaded through.
-
-    This is what makes it possible to report *why* a request was slow: three
-    429s and two backoffs, or one clean but genuinely slow call.
+    Returned rather than collected through ambient state. An earlier version of
+    this module used a ``ContextVar`` and a ``capture_retries()`` context
+    manager, on the reasoning that asyncio gives each task its own copy of the
+    context. That reasoning was wrong: a task's context copies the *binding*,
+    not the mutable list it points at, so a single ``capture_retries()`` around
+    an ``asyncio.gather`` of N requests silently merged all their events into
+    one unattributable list. Returning the events makes per-request attribution
+    structural instead of accidental.
     """
-    events: list[RetryEvent] = []
-    token = _retry_events.set(events)
-    try:
-        yield events
-    finally:
-        _retry_events.reset(token)
+
+    attempts: int = 1
+    events: tuple[RetryEvent, ...] = field(default_factory=tuple)
+
+    @property
+    def retry_count(self) -> int:
+        return len(self.events)
+
+    @property
+    def backoff_s(self) -> float:
+        """Time spent asleep between attempts — the caller's own waiting."""
+        return sum(e.delay_s for e in self.events)
+
+    @property
+    def status_codes(self) -> list[int | None]:
+        return [e.status_code for e in self.events]
+
+
+def outcome_of(exc: BaseException) -> RetryOutcome:
+    """Recover the retry history from an exception that exhausted its budget.
+
+    Failed requests need attempt accounting just as much as successful ones —
+    arguably more — so the outcome is attached to the exception before it is
+    re-raised rather than lost.
+    """
+    return getattr(exc, "retry_outcome", None) or RetryOutcome()
 
 
 @dataclass(frozen=True)
@@ -87,7 +102,14 @@ class RetryPolicy:
     ) -> float:
         """Backoff before the next attempt. `attempt` is 1-based."""
         if self.respect_retry_after and retry_after is not None:
-            return min(max(0.0, retry_after), self.max_retry_after_s)
+            capped = min(max(0.0, retry_after), self.max_retry_after_s)
+            # Jitter the server hint too. A `Retry-After` is the *most*
+            # correlated signal there is — every throttled client receives the
+            # same value and would otherwise retry in the same instant, which is
+            # exactly the synchronised pulse the full-jitter comment below
+            # exists to prevent. Never retry earlier than the server asked, so
+            # jitter upward.
+            return (rng or random).uniform(capped, capped * 1.25)
 
         ceiling = min(self.max_delay_s, self.base_delay_s * self.multiplier ** (attempt - 1))
         # Full jitter: uniform over [0, ceiling] rather than ceiling +/- noise.
@@ -106,19 +128,24 @@ async def with_retries(
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     rng: random.Random | None = None,
     monotonic: Callable[[], float] = time.monotonic,
-) -> tuple[T, int]:
-    """Run `fn`, retrying only `RetryableError`. Returns `(result, attempts)`.
+) -> tuple[T, RetryOutcome]:
+    """Run `fn`, retrying only `RetryableError`. Returns `(result, outcome)`.
 
-    `on_retryable` fires once per throttled or failed attempt, which is how the
-    adaptive limiter learns about pressure it would otherwise never see: by the
-    time an exception escapes this function, the retries have already succeeded
-    or been exhausted.
+    `on_retryable` fires once per failed attempt, which is how the adaptive
+    limiter learns about pressure it would otherwise never see: by the time an
+    exception escapes this function, the retries have already succeeded or been
+    exhausted.
+
+    On exhaustion the `RetryOutcome` is attached to the raised exception as
+    `retry_outcome` (read it with `outcome_of`), so a failed request's attempt
+    history is not lost.
 
     `sleep`, `rng`, and `monotonic` are injectable so the policy can be tested
     without real time passing.
     """
     started = monotonic()
     attempt = 0
+    events: list[RetryEvent] = []
 
     while True:
         attempt += 1
@@ -133,24 +160,27 @@ async def with_retries(
             # Sleeping past the budget would fail anyway, so fail now.
             out_of_time = (monotonic() - started) + delay >= policy.max_elapsed_s
 
-            events = _retry_events.get()
-            if events is not None:
-                events.append(
-                    RetryEvent(
-                        attempt=attempt,
-                        status_code=exc.status_code,
-                        error_class=type(exc).__name__,
-                        delay_s=0.0 if (giving_up or out_of_time) else delay,
-                        retry_after=exc.retry_after,
-                    )
+            events.append(
+                RetryEvent(
+                    attempt=attempt,
+                    status_code=exc.status_code,
+                    error_class=type(exc).__name__,
+                    delay_s=0.0 if (giving_up or out_of_time) else delay,
+                    retry_after=exc.retry_after,
                 )
+            )
 
             if giving_up or out_of_time:
+                exc.retry_outcome = RetryOutcome(attempts=attempt, events=tuple(events))
                 raise
 
             await sleep(delay)
             continue
+        except LLMError as exc:
+            # Terminal on the first try, but the caller still wants the count.
+            exc.retry_outcome = RetryOutcome(attempts=attempt, events=tuple(events))
+            raise
 
         if on_success is not None:
             on_success()
-        return result, attempt
+        return result, RetryOutcome(attempts=attempt, events=tuple(events))

@@ -20,13 +20,21 @@ Reshaped from the original three-method sketch. What changed and why:
       leak in a long-lived worker.
 
 The shim is deliberate rather than lazy: it keeps the diff readable as a
-migration, and it means this refactor cannot silently break a caller that
-already exists elsewhere in Evertune's codebase.
+migration, and an existing provider that implements only the old two methods
+still constructs and still works.
+
+One behaviour *does* change, and it is not silent: ``ask_generic_question``
+now raises ``ContentBlockedError`` where a blocked response previously yielded
+an empty answer. That is deliberate — the legacy return type annotates
+``answer: str``, and handing back ``None`` under that annotation is precisely
+how blocked responses got counted as successes — but a caller with a bare
+``except`` around this method will see a new exception type. Migrating callers
+to ``complete()``, where the empty case is a typed return rather than a raise,
+is the intended path.
 """
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
 from llm.concurrency import Limiter, StaticLimiter
@@ -35,7 +43,15 @@ from llm.types import Completion, CompletionRequest, Usage
 __all__ = ["LLM"]
 
 
-class LLM(ABC):
+class LLM:
+    """Base class for providers.
+
+    Not an ``ABC``: `complete()` raises rather than being abstract, so that a
+    provider predating this refactor — implementing only the original two
+    methods — still constructs. Enforcing the new method at class-creation time
+    is exactly the breakage the shim exists to avoid.
+    """
+
     @dataclass
     class SimpleResponse:
         """Deprecated. Retained verbatim for backwards compatibility.
@@ -56,9 +72,15 @@ class LLM(ABC):
     def limiter(self) -> Limiter:
         return self._limiter
 
-    @abstractmethod
     async def complete(self, request: CompletionRequest) -> Completion:
         """Generate one completion.
+
+        Deliberately *not* ``@abstractmethod``. Making it abstract turned ``LLM``
+        into a class that existing providers — which implement only
+        ``ask_generic_question`` and ``parallelism`` — could no longer even
+        instantiate. Raising here keeps the migration additive: old subclasses
+        construct and keep working, and only a caller that actually reaches for
+        the new API sees the error.
 
         Raises ``RetryableError``/``TerminalError`` for transport and API
         failures. Does *not* raise for content blocks or truncation: those are
@@ -68,11 +90,14 @@ class LLM(ABC):
         declined" the same as "the network failed"; making them a typed
         ``str | None`` makes the type checker do the work instead.
         """
+        raise NotImplementedError(f"{type(self).__name__} does not implement complete()")
 
+    # B027: not abstract on purpose. A provider with nothing to release is
+    # legitimate, and requiring an empty override would be noise.
     async def aclose(self) -> None:
         """Release transport resources. Idempotent."""
 
-    async def __aenter__(self) -> "LLM":
+    async def __aenter__(self) -> LLM:
         return self
 
     async def __aexit__(self, *exc_info: object) -> None:
@@ -84,7 +109,7 @@ class LLM(ABC):
 
     async def ask_generic_question(
         self, system_prompt: str, question: str, temperature: float
-    ) -> "LLM.SimpleResponse":
+    ) -> LLM.SimpleResponse:
         """Deprecated shim over ``complete()``.
 
         Raises ``ContentBlockedError`` when there is no text, because the legacy

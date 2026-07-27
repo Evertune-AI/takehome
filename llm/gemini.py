@@ -45,7 +45,7 @@ from google.genai import types as genai_types
 from llm.concurrency import Limiter, StaticLimiter
 from llm.errors import RetryableError, TerminalError
 from llm.llm import LLM
-from llm.retry import RetryPolicy, with_retries
+from llm.retry import RetryOutcome, RetryPolicy, with_retries
 from llm.types import (
     Completion,
     CompletionRequest,
@@ -110,9 +110,7 @@ class Gemini(LLM):
             self._client = client
         else:
             if not self._project:
-                raise ValueError(
-                    "project is required (pass project= or set GOOGLE_CLOUD_PROJECT)"
-                )
+                raise ValueError("project is required (pass project= or set GOOGLE_CLOUD_PROJECT)")
             self._client = genai.Client(
                 # `enterprise` is the current flag; `vertexai` is documented in
                 # this SDK version as "Legacy flag for `enterprise`".
@@ -130,13 +128,15 @@ class Gemini(LLM):
         return self._model
 
     async def aclose(self) -> None:
-        aio = getattr(self._client, "aio", None)
-        close = getattr(aio, "close", None) or getattr(self._client, "close", None)
-        if close is None:
-            return
-        result = close()
-        if asyncio.iscoroutine(result):
-            await result
+        """Release the async connection pool.
+
+        The async client exposes ``aclose``, not ``close``. Probing for ``close``
+        first silently fell through to the *synchronous* client's ``close()``,
+        which the SDK documents as not closing the async client — so every
+        request's pool (all of them go through ``client.aio``) leaked, which is
+        the exact failure this method exists to prevent.
+        """
+        await _aclose_genai_client(self._client)
 
     # ------------------------------------------------------------------ config
 
@@ -156,8 +156,15 @@ class Gemini(LLM):
                 # visible text is unambiguous.
                 include_thoughts=False,
             )
-        if level := request.extra.get("thinking_level"):
-            thinking_config = genai_types.ThinkingConfig(thinking_level=level)
+        # `is not None` rather than truthiness: a falsy-but-valid level would
+        # otherwise be silently ignored. `include_thoughts=False` is carried
+        # through, because dropping it re-enables server-side thought summaries
+        # as extra parts — which is exactly what the answer extraction assumes
+        # is off.
+        if (level := request.extra.get("thinking_level")) is not None:
+            thinking_config = genai_types.ThinkingConfig(
+                thinking_level=level, include_thoughts=False
+            )
 
         return genai_types.GenerateContentConfig(
             system_instruction=request.system_prompt,
@@ -173,15 +180,16 @@ class Gemini(LLM):
         started = time.perf_counter()
 
         async with self._limiter.slot():
+            admitted = time.perf_counter()
             call = self._stream_once if request.stream else self._call_once
 
             async def attempt() -> tuple[Any, float | None]:
                 return await call(request, config)
 
-            (response, ttft_s), attempts = await with_retries(
+            (response, ttft_s), outcome = await with_retries(
                 attempt,
                 self._retry_policy,
-                on_retryable=lambda _exc: self._limiter.on_throttle(),
+                on_retryable=self._on_retryable,
                 on_success=self._limiter.on_success,
             )
 
@@ -189,8 +197,21 @@ class Gemini(LLM):
             response,
             latency_s=time.perf_counter() - started,
             ttft_s=ttft_s,
-            attempts=attempts,
+            outcome=outcome,
+            admission_wait_s=admitted - started,
         )
+
+    def _on_retryable(self, exc: RetryableError) -> None:
+        """Feed congestion signals to the limiter — but only real ones.
+
+        Gated to 429 deliberately. Transport failures (connection resets, pool
+        timeouts) are frequently *client*-side under load, and treating them as
+        backend congestion makes the limiter throttle itself in response to its
+        own file-descriptor exhaustion — tightening the very bottleneck that
+        caused them.
+        """
+        if exc.status_code == 429:
+            self._limiter.on_throttle()
 
     async def _call_once(
         self, request: CompletionRequest, config: genai_types.GenerateContentConfig
@@ -199,8 +220,8 @@ class Gemini(LLM):
             response = await self._client.aio.models.generate_content(
                 model=self._model, contents=request.question, config=config
             )
-        except Exception as exc:  # noqa: BLE001 - re-raised as our taxonomy
-            raise _classify(exc) from exc
+        except Exception as exc:
+            _reraise(exc)
         return response, None
 
     async def _stream_once(
@@ -223,15 +244,21 @@ class Gemini(LLM):
                 chunks.append(chunk)
                 if ttft_s is None and _extract_text(chunk):
                     ttft_s = time.perf_counter() - started
-        except Exception as exc:  # noqa: BLE001
-            raise _classify(exc) from exc
+        except Exception as exc:
+            _reraise(exc)
 
         return _merge_chunks(chunks), ttft_s
 
     # ----------------------------------------------------------------- mapping
 
     def _to_completion(
-        self, response: Any, *, latency_s: float, ttft_s: float | None, attempts: int
+        self,
+        response: Any,
+        *,
+        latency_s: float,
+        ttft_s: float | None,
+        outcome: RetryOutcome,
+        admission_wait_s: float = 0.0,
     ) -> Completion:
         usage = _extract_usage(response)
         raw_reason = _extract_raw_finish_reason(response)
@@ -259,13 +286,35 @@ class Gemini(LLM):
             model=getattr(response, "model_version", None) or self._model,
             latency_s=latency_s,
             ttft_s=ttft_s,
-            attempts=attempts,
+            attempts=outcome.attempts,
             serving_tier=_extract_serving_tier(response),
             raw_finish_reason=raw_reason,
+            retry_status_codes=tuple(outcome.status_codes),
+            backoff_s=outcome.backoff_s,
+            admission_wait_s=admission_wait_s,
         )
 
 
 # --------------------------------------------------------------------- helpers
+
+
+async def _aclose_genai_client(client: Any) -> None:
+    """Close a ``genai.Client``'s async pool, then its sync one if present.
+
+    Shared by the provider and by any caller that owns a client directly, so the
+    ``aclose``-vs-``close`` trap is fixed in exactly one place.
+    """
+    aio = getattr(client, "aio", None)
+    for owner, name in ((aio, "aclose"), (aio, "close"), (client, "close")):
+        if owner is None:
+            continue
+        fn = getattr(owner, name, None)
+        if fn is None:
+            continue
+        result = fn()
+        if asyncio.iscoroutine(result):
+            await result
+        return
 
 
 def _enum_value(value: Any) -> str | None:
@@ -338,20 +387,47 @@ def _merge_chunks(chunks: list[Any]) -> Any:
     Vertex sends usage metadata and the finish reason on the final chunk, but
     text arrives spread across all of them. Returning only the last chunk would
     lose the answer; returning only the first would lose the accounting.
+
+    The terminal chunk is *not* guaranteed to carry a candidate or any parts —
+    a usage-only final chunk (``candidates=[]``, or ``parts=[]`` alongside
+    ``STOP``/``MAX_TOKENS``) is a shape Vertex genuinely emits. An earlier
+    version only wrote the accumulated text back when the final chunk already
+    had a non-empty parts list, so those shapes silently returned an empty
+    answer: a complete streamed response reported as ``empty``, and a truncated
+    one misreported as ``empty`` rather than ``truncated``. The container is now
+    rebuilt when it is missing rather than skipped.
     """
     if not chunks:
         return None
 
     merged = chunks[-1]
     text = "".join(_extract_text(chunk) for chunk in chunks)
+    if not text:
+        return merged
 
     candidates = getattr(merged, "candidates", None) or []
-    if candidates and text:
-        content = getattr(candidates[0], "content", None)
-        parts = getattr(content, "parts", None)
-        if parts:
-            parts[0].text = text
-            del parts[1:]
+    if not candidates:
+        # Usage-only terminal chunk. Borrow the last candidate that had one so
+        # the finish reason survives, rather than fabricating a bare container.
+        for chunk in reversed(chunks[:-1]):
+            if getattr(chunk, "candidates", None):
+                merged.candidates = chunk.candidates
+                candidates = merged.candidates
+                break
+        else:
+            return merged
+
+    content = getattr(candidates[0], "content", None)
+    if content is None:
+        candidates[0].content = genai_types.Content(parts=[genai_types.Part(text=text)])
+        return merged
+
+    parts = getattr(content, "parts", None)
+    if parts:
+        parts[0].text = text
+        del parts[1:]
+    else:
+        content.parts = [genai_types.Part(text=text)]
     return merged
 
 
@@ -370,14 +446,17 @@ def _retry_after_from(exc: Any) -> float | None:
 
 
 def _classify(exc: Exception) -> Exception:
-    """Map SDK and transport failures onto the shared taxonomy."""
+    """Map SDK and transport failures onto the shared taxonomy.
+
+    Returns the original exception unchanged when it is not recognised. Callers
+    use ``_reraise(exc)``, so re-raising the same object would
+    make it its own ``__cause__``; ``_reraise`` handles that.
+    """
     if isinstance(exc, genai_errors.APIError):
         code = getattr(exc, "code", None)
         message = f"{code} {getattr(exc, 'message', exc)}"
         if code in _RETRYABLE_STATUS:
-            return RetryableError(
-                message, status_code=code, retry_after=_retry_after_from(exc)
-            )
+            return RetryableError(message, status_code=code, retry_after=_retry_after_from(exc))
         return TerminalError(message, status_code=code)
 
     if isinstance(exc, (httpx.TimeoutException, httpx.ConnectError, httpx.RemoteProtocolError)):
@@ -391,3 +470,11 @@ def _classify(exc: Exception) -> Exception:
         return RetryableError("asyncio timeout")
 
     return exc
+
+
+def _reraise(exc: Exception) -> None:
+    """Raise the classified form of `exc`, without making it its own cause."""
+    mapped = _classify(exc)
+    if mapped is exc:
+        raise exc
+    raise mapped from exc

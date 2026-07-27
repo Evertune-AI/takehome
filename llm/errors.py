@@ -56,8 +56,6 @@ class ContentBlockedError(LLMError):
     `Completion.text`, which is the opt-in strict accessor.
     """
 
-    def __init__(
-        self, message: str, *, finish_reason: FinishReason | None = None
-    ) -> None:
+    def __init__(self, message: str, *, finish_reason: FinishReason | None = None) -> None:
         super().__init__(message)
         self.finish_reason = finish_reason

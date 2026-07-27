@@ -29,8 +29,9 @@ import asyncio
 import random
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable, Iterator
+from typing import Any
 
 from bench.pricing import cost_of
 from bench.probe import ClientProbe
@@ -38,7 +39,7 @@ from bench.record import RequestRecord, RunWriter, outcome_for
 from bench.workloads import Workload
 from llm.errors import LLMError
 from llm.llm import LLM
-from llm.retry import capture_retries
+from llm.retry import outcome_of
 from llm.types import CompletionRequest
 
 
@@ -91,38 +92,47 @@ async def _execute_one(
         in_flight=provider.limiter.in_flight,
     )
 
-    with capture_retries() as retry_events:
-        try:
-            completion = await provider.complete(config.request_for(prompt))
-        except LLMError as exc:
-            record.latency_s = time.perf_counter() - started_perf
-            record.outcome = "error"
-            record.error_class = type(exc).__name__
-            record.status_code = exc.status_code
-        except Exception as exc:  # noqa: BLE001 - unexpected, but must be recorded
-            record.latency_s = time.perf_counter() - started_perf
-            record.outcome = "error"
-            record.error_class = type(exc).__name__
-        else:
-            record.latency_s = completion.latency_s
-            record.ttft_s = completion.ttft_s
-            record.attempts = completion.attempts
-            record.outcome = outcome_for(completion)
-            record.input_tokens = completion.usage.input_tokens
-            record.output_tokens = completion.usage.output_tokens
-            record.reasoning_tokens = completion.usage.reasoning_tokens
-            record.cached_input_tokens = completion.usage.cached_input_tokens
-            record.finish_reason = completion.finish_reason.value
-            record.raw_finish_reason = completion.raw_finish_reason
-            record.serving_tier = completion.serving_tier.value
-            record.model = completion.model
-            record.cost_usd = cost_of(completion.model, completion.usage)
+    try:
+        completion = await provider.complete(config.request_for(prompt))
+    except LLMError as exc:
+        # The attempt history of a *failed* request matters at least as much as
+        # a successful one's, so it rides on the exception rather than being
+        # lost. Assigning attempts unconditionally here is deliberate: an
+        # earlier version guarded on `not record.attempts`, which never fired
+        # because the field defaults to 1, so every error was recorded as a
+        # single attempt no matter how many it really made.
+        outcome = outcome_of(exc)
+        record.latency_s = time.perf_counter() - started_perf
+        record.outcome = "error"
+        record.error_class = type(exc).__name__
+        record.status_code = exc.status_code
+        record.attempts = outcome.attempts
+        record.retry_count = outcome.retry_count
+        record.retry_status_codes = outcome.status_codes
+        record.backoff_s = outcome.backoff_s
+    except Exception as exc:
+        record.latency_s = time.perf_counter() - started_perf
+        record.outcome = "error"
+        record.error_class = type(exc).__name__
+    else:
+        record.latency_s = completion.latency_s
+        record.ttft_s = completion.ttft_s
+        record.attempts = completion.attempts
+        record.outcome = outcome_for(completion)
+        record.input_tokens = completion.usage.input_tokens
+        record.output_tokens = completion.usage.output_tokens
+        record.reasoning_tokens = completion.usage.reasoning_tokens
+        record.cached_input_tokens = completion.usage.cached_input_tokens
+        record.finish_reason = completion.finish_reason.value
+        record.raw_finish_reason = completion.raw_finish_reason
+        record.serving_tier = completion.serving_tier.value
+        record.model = completion.model
+        record.cost_usd = cost_of(completion.model, completion.usage)
+        record.retry_count = len(completion.retry_status_codes)
+        record.retry_status_codes = list(completion.retry_status_codes)
+        record.backoff_s = completion.backoff_s
+        record.admission_wait_s = completion.admission_wait_s
 
-    record.retry_count = len(retry_events)
-    record.retry_status_codes = [e.status_code for e in retry_events]
-    record.backoff_s = sum(e.delay_s for e in retry_events)
-    if record.outcome == "error" and not record.attempts:
-        record.attempts = len(retry_events) + 1
     return record
 
 

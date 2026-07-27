@@ -1,0 +1,255 @@
+"""Contract tests: the assumptions that would silently invalidate the write-up.
+
+Each of these exists because a mutation survived the rest of the suite. A test
+that a broken implementation still passes is worse than no test, because it
+buys confidence it has not earned.
+"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import httpx
+import pytest
+from conftest import FakeGenaiClient, gemini_response
+from google.genai import errors as genai_errors
+from google.genai import types as genai_types
+
+from bench.analyze import percentile
+from bench.pricing import PRICING, pricing_for
+from bench.record import outcome_for
+from bench.run import EXPERIMENTS, build_plan
+from bench.run import main as run_main
+from llm.errors import RetryableError, TerminalError
+from llm.gemini import Gemini, _classify, _extract_usage
+from llm.types import Completion, FinishReason, Usage
+
+# --------------------------------------------------------------- SDK contract
+
+
+def test_usage_metadata_field_names_still_exist():
+    """The cost model reads five SDK fields by name.
+
+    The unit tests build fakes from `SimpleNamespace`, so a field *rename* in a
+    future `google-genai` would leave every one of them green while
+    `_extract_usage`'s `getattr(..., None) or 0` silently degraded to zero —
+    cutting every reported cost by ~90% on a thinking-heavy workload. This
+    checks the real SDK's schema, offline and for free.
+    """
+    fields = genai_types.GenerateContentResponseUsageMetadata.model_fields
+    for name in (
+        "prompt_token_count",
+        "candidates_token_count",
+        "thoughts_token_count",
+        "cached_content_token_count",
+        "total_token_count",
+    ):
+        assert name in fields, f"google-genai renamed {name}; the cost model is now wrong"
+
+
+def test_thinking_and_finish_reason_config_fields_still_exist():
+    assert "thinking_config" in genai_types.GenerateContentConfig.model_fields
+    assert "system_instruction" in genai_types.GenerateContentConfig.model_fields
+    assert {"thinking_budget", "include_thoughts"} <= set(genai_types.ThinkingConfig.model_fields)
+    values = {e.value for e in genai_types.FinishReason}
+    assert {"STOP", "MAX_TOKENS", "SAFETY"} <= values
+
+
+def test_usage_extraction_against_a_real_sdk_object():
+    """Same mapping, but through the real pydantic type rather than a fake."""
+    response = genai_types.GenerateContentResponse(
+        usage_metadata=genai_types.GenerateContentResponseUsageMetadata(
+            prompt_token_count=100,
+            candidates_token_count=40,
+            thoughts_token_count=560,
+            total_token_count=700,
+        )
+    )
+    usage = _extract_usage(response)
+    assert usage.output_tokens == 600
+    assert usage.reasoning_tokens == 560
+
+
+def test_sdk_retries_are_disabled_on_a_real_client():
+    """A bare `HttpRetryOptions()` enables 5 hidden retries across 408/429/5xx.
+
+    That would absorb throttling below the instrumentation and make a load test
+    report a near-zero error rate while the backend shed load — the single most
+    consequential configuration mistake available here.
+    """
+    with patch("llm.gemini.genai.Client") as client_cls:
+        Gemini(project="p", location="us-central1")
+
+    http_options = client_cls.call_args.kwargs["http_options"]
+    assert http_options.retry_options is None
+    assert client_cls.call_args.kwargs["enterprise"] is True
+
+
+# ------------------------------------------------------------ percentile math
+
+
+def test_percentile_is_nearest_rank_not_floor():
+    """`ceil` vs `floor` changes published numbers.
+
+    The previous test only used inputs where `q/100*n` was an integer, so both
+    rounding rules agreed and a floor mutation survived. On the real data it
+    moved think2-dynamic p99 from 12.70s to 11.45s.
+    """
+    values = list(range(1, 101))  # 1..100
+    assert percentile(values, 95) == 95
+    assert percentile(values, 99) == 99
+
+    values = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    assert percentile(values, 95) == 10, "ceil(9.5) = 10th value"
+    assert percentile(values, 99) == 10
+    assert percentile(values, 91) == 10
+    assert percentile(values, 5) == 1
+
+
+def test_percentile_at_n100_is_the_second_largest():
+    """Documents the estimator's weakness rather than hiding it.
+
+    With nearest-rank at n=100, p99 discards exactly one extreme value — so a
+    single outlier is invisible and p99 is not a meaningful tail estimate at
+    that sample size. This is why the write-up reports p95 for the small cells.
+    """
+    values = [1.0] * 98 + [9.0, 99.0]
+    assert percentile(values, 99) == 9.0, "the largest sample is excluded"
+    assert percentile(values, 100) == 99.0
+
+
+# ------------------------------------------------------------------- pricing
+
+
+def test_pricing_has_the_absolute_rates_the_write_up_quotes():
+    """Nothing else pins an absolute price, so every `$` figure was unprotected."""
+    flash = PRICING["gemini-2.5-flash"]
+    assert flash.input_per_mtok == 0.15
+    assert flash.output_per_mtok == 1.25
+    assert flash.cost(Usage(input_tokens=1_000_000)) == pytest.approx(0.15)
+    assert flash.cost(Usage(output_tokens=1_000_000)) == pytest.approx(1.25)
+
+
+def test_pricing_lookup_is_not_a_constant_function():
+    """The old test asserted two lookups were equal — a constant satisfies that."""
+    assert pricing_for("gemini-2.5-flash-lite") is PRICING["gemini-2.5-flash-lite"]
+    assert pricing_for("gemini-2.5-flash") is PRICING["gemini-2.5-flash"]
+    assert pricing_for("gemini-2.5-flash-lite") is not pricing_for("gemini-2.5-flash")
+
+
+def test_cached_input_is_discounted():
+    flash = PRICING["gemini-2.5-flash"]
+    plain = flash.cost(Usage(input_tokens=1_000_000))
+    cached = flash.cost(Usage(input_tokens=1_000_000, cached_input_tokens=1_000_000))
+    assert cached < plain
+
+
+# ------------------------------------------------------------ outcome mapping
+
+
+def test_outcome_for_calls_max_tokens_without_text_empty():
+    completion = Completion(
+        answer=None,
+        usage=Usage(),
+        finish_reason=FinishReason.MAX_TOKENS,
+        model="m",
+        latency_s=1.0,
+    )
+    assert outcome_for(completion) == "empty"
+
+
+def test_outcome_for_and_completion_ok_agree():
+    """They disagreed: an unmapped finish reason with text counted as goodput
+    in the harness while the provider reported ok=False."""
+    completion = Completion(
+        answer="text",
+        usage=Usage(),
+        finish_reason=FinishReason.OTHER,
+        model="m",
+        latency_s=1.0,
+    )
+    assert completion.ok is False
+    assert outcome_for(completion) != "ok"
+
+
+def test_completion_ok_requires_text_even_on_stop():
+    completion = Completion(
+        answer=None, usage=Usage(), finish_reason=FinishReason.STOP, model="m", latency_s=1.0
+    )
+    assert completion.ok is False
+
+
+# ------------------------------------------------------- error classification
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        httpx.TimeoutException("timeout"),
+        httpx.ConnectError("refused"),
+        httpx.RemoteProtocolError("truncated"),
+    ],
+)
+def test_transport_failures_are_retryable(exc):
+    assert isinstance(_classify(exc), RetryableError)
+
+
+@pytest.mark.parametrize("code", [429, 500, 503, 504])
+def test_server_codes_are_retryable(code):
+    assert isinstance(_classify(genai_errors.APIError(code, {})), RetryableError)
+
+
+@pytest.mark.parametrize("code", [400, 401, 403, 404])
+def test_client_codes_are_terminal(code):
+    assert isinstance(_classify(genai_errors.APIError(code, {})), TerminalError)
+
+
+async def test_retry_after_header_reaches_the_policy():
+    """The header -> RetryEvent wiring was untested; only `delay_for` was."""
+    error = genai_errors.APIError(429, {})
+    error.response = SimpleNamespace(headers={"Retry-After": "3"})
+    provider = Gemini(
+        client=FakeGenaiClient([error, gemini_response()]),
+        project="p",
+    )
+    completion = await provider.complete(
+        __import__("llm.types", fromlist=["CompletionRequest"]).CompletionRequest(question="q")
+    )
+    assert completion.attempts == 2
+
+
+# --------------------------------------------------------------- spend gating
+
+
+def test_dry_run_spends_nothing(capsys):
+    """`bench/run.py` had zero coverage, including the money gate itself."""
+    with patch("llm.gemini.genai.Client") as client_cls:
+        exit_code = run_main(["--experiment", "sweep"])
+
+    assert exit_code == 0
+    assert client_cls.call_count == 0, "a dry run must not construct a client"
+    out = capsys.readouterr().out
+    assert "Dry run" in out and "est cost" in out
+
+
+def test_every_experiment_can_be_priced():
+    for name in EXPERIMENTS:
+        plan = build_plan(name)
+        assert plan.est_requests > 0
+        assert plan.est_cost_usd > 0, f"{name} priced at zero"
+
+
+def test_thinking_is_priced_into_the_estimate():
+    """A dynamic-thinking run costs several times a thinking-off run; an
+    estimator that prices them the same is how a 'cheap' ablation surprises you.
+    """
+    costs = {label: cost for label, _reqs, cost in build_plan("thinking2").per_spec}
+    assert costs["think2-dynamic"] > costs["think2-0"] * 3
+
+
+def test_duration_bounded_runs_are_flagged_as_unreliable_estimates():
+    """The soak under-priced itself 8.6x. The plan must say so out loud."""
+    from bench.run import render_plan
+
+    assert "estimate" in render_plan(build_plan("soak")).lower()

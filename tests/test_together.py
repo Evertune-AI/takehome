@@ -12,15 +12,18 @@ from typing import Any
 import pytest
 
 from llm.concurrency import StaticLimiter
-from llm.errors import RetryableError, TerminalError
+from llm.errors import TerminalError
 from llm.retry import RetryPolicy
 from llm.together import Together
 from llm.types import CompletionRequest, FinishReason
 
 
 def together_response(
-    *, content: str | None = "answer", finish_reason: str = "stop",
-    prompt_tokens: int = 12, completion_tokens: int = 34,
+    *,
+    content: str | None = "answer",
+    finish_reason: str = "stop",
+    prompt_tokens: int = 12,
+    completion_tokens: int = 34,
 ) -> SimpleNamespace:
     return SimpleNamespace(
         choices=[

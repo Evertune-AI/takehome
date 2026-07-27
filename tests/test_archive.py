@@ -10,8 +10,8 @@ from __future__ import annotations
 import gzip
 import zipfile
 
-from bench.archive import ARCHIVE_NAME, discover, pack
 from bench.analyze import summarize_file
+from bench.archive import ARCHIVE_NAME, discover, pack
 from bench.record import RequestRecord, RunWriter, read_run
 
 
@@ -21,9 +21,14 @@ def write_run(directory, label, n=3):
         for i in range(n):
             writer.record(
                 RequestRecord(
-                    run_id="r", seq=i, workload="short",
-                    started_at=1000.0 + i, latency_s=1.0,
-                    input_tokens=10, output_tokens=20, cost_usd=0.001,
+                    run_id="r",
+                    seq=i,
+                    workload="short",
+                    started_at=1000.0 + i,
+                    latency_s=1.0,
+                    input_tokens=10,
+                    output_tokens=20,
+                    cost_usd=0.001,
                 )
             )
         writer.sample({"at": 1.0, "event_loop_lag_s": 0.001, "open_fds": 12})
@@ -80,9 +85,14 @@ def test_gzipped_loose_runs_are_read_and_packed(tmp_path):
 
     pack(tmp_path)
     with zipfile.ZipFile(tmp_path / ARCHIVE_NAME) as zf:
-        # Stored decompressed inside the zip: nesting gzip in a zip defeats the
-        # archive's own compression.
-        assert zf.namelist() == ["sweep-c8-20260101T000000Z.jsonl"]
+        assert zf.namelist() == ["sweep-c8-20260101T000000Z.jsonl.gz"]
+        # Stored *decompressed* inside the zip: nesting gzip in a zip defeats
+        # the archive's own compression. Asserting the name alone would pass
+        # even if the member held raw gzip bytes and were unreadable.
+        assert zf.read(zf.namelist()[0]).startswith(b"{")
+
+    (packed,) = discover(tmp_path)
+    assert read_run(packed)[1], "the packed run must still be readable"
 
 
 def test_pack_is_incremental_and_idempotent(tmp_path):

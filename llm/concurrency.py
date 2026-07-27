@@ -28,9 +28,9 @@ from __future__ import annotations
 import asyncio
 import time
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import AsyncIterator, Callable
 
 
 @dataclass
@@ -87,10 +87,14 @@ class Limiter(ABC):
         finally:
             await self.release()
 
-    def on_success(self) -> None:  # pragma: no cover - overridden where it matters
+    # B027: deliberately concrete no-ops rather than abstract methods. A limiter
+    # that ignores congestion signals is a valid limiter — that is exactly what
+    # StaticLimiter is — so forcing every subclass to implement these would add
+    # empty overrides for no benefit.
+    def on_success(self) -> None:  # noqa: B027 # pragma: no cover
         pass
 
-    def on_throttle(self) -> None:  # pragma: no cover - overridden where it matters
+    def on_throttle(self) -> None:  # noqa: B027 # pragma: no cover
         pass
 
     @abstractmethod
@@ -136,6 +140,7 @@ class AdaptiveLimiter(Limiter):
         self._monotonic = monotonic
         self._success_credits = 0
         self._last_decrease_at = float("-inf")
+        self._wakeups: set[asyncio.Task[None]] = set()
         self.stats.history.append((self._monotonic(), self._limit))
 
     def describe(self) -> str:
@@ -183,12 +188,21 @@ class AdaptiveLimiter(Limiter):
         condition's lock, and taking it here would mean making the hook async
         and threading `await` through every call site. Scheduling the wake-up
         instead keeps the hook cheap and synchronous.
+
+        The task reference is held deliberately. ``asyncio`` keeps only a weak
+        reference to a running task, so a fire-and-forget ``create_task`` can be
+        garbage collected before it ever runs — and if this particular task is
+        collected, the waiters it was going to wake stay blocked against a limit
+        that has already been raised. Holding it until completion is the
+        documented fix, not a style preference.
         """
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:  # no loop (unit tests calling the hook directly)
             return
-        loop.create_task(self._notify_all())
+        task = loop.create_task(self._notify_all())
+        self._wakeups.add(task)
+        task.add_done_callback(self._wakeups.discard)
 
     async def _notify_all(self) -> None:
         async with self._cond:

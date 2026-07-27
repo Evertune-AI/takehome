@@ -31,8 +31,9 @@ import asyncio
 import os
 import resource
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 from llm.concurrency import Limiter
 
@@ -100,7 +101,9 @@ class ClientProbe:
             try:
                 await asyncio.sleep(self._interval_s)
             except asyncio.CancelledError:
-                return
+                # Re-raise: swallowing it marks the task "completed" after a
+                # cancel, which misleads anyone inspecting it later.
+                raise
             # Anything beyond the requested interval is time the loop spent
             # unable to service this timer — i.e. loop saturation.
             lag = (time.perf_counter() - before) - self._interval_s
@@ -117,7 +120,7 @@ class ClientProbe:
             if self._on_sample is not None:
                 self._on_sample(sample.as_dict())
 
-    async def __aenter__(self) -> "ClientProbe":
+    async def __aenter__(self) -> ClientProbe:
         self._task = asyncio.create_task(self._loop())
         return self
 

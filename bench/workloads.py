@@ -13,8 +13,8 @@ the service and not of the inputs.
 from __future__ import annotations
 
 import random
+from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Iterator
 
 SYSTEM_PROMPT = (
     "You are a market research analyst. Answer concisely and factually. "
@@ -22,18 +22,32 @@ SYSTEM_PROMPT = (
 )
 
 _CATEGORIES = [
-    "running shoes", "noise-cancelling headphones", "electric vehicles",
-    "meal kit delivery", "project management software", "credit cards",
-    "mattresses", "home espresso machines", "password managers",
-    "outdoor jackets", "electric toothbrushes", "meal replacement shakes",
-    "robot vacuums", "travel backpacks", "smart thermostats",
+    "running shoes",
+    "noise-cancelling headphones",
+    "electric vehicles",
+    "meal kit delivery",
+    "project management software",
+    "credit cards",
+    "mattresses",
+    "home espresso machines",
+    "password managers",
+    "outdoor jackets",
+    "electric toothbrushes",
+    "meal replacement shakes",
+    "robot vacuums",
+    "travel backpacks",
+    "smart thermostats",
 ]
 
 _AUDIENCES = [
-    "first-time buyers on a tight budget", "marathon runners",
-    "remote software teams", "families with young children",
-    "frequent business travelers", "college students",
-    "retirees downsizing", "small business owners",
+    "first-time buyers on a tight budget",
+    "marathon runners",
+    "remote software teams",
+    "families with young children",
+    "frequent business travelers",
+    "college students",
+    "retirees downsizing",
+    "small business owners",
 ]
 
 _ASKS = [
@@ -83,7 +97,9 @@ class Workload:
             pass_no += 1
 
 
-def _build_prompts(seed: int, count: int, padding_paragraphs: int, ask_suffix: str = "") -> list[str]:
+def _build_prompts(
+    seed: int, count: int, padding_paragraphs: int, ask_suffix: str = ""
+) -> list[str]:
     rng = random.Random(seed)
     prompts = []
     for _ in range(count):
@@ -91,9 +107,7 @@ def _build_prompts(seed: int, count: int, padding_paragraphs: int, ask_suffix: s
         audience = rng.choice(_AUDIENCES)
         ask = rng.choice(_ASKS)
         padding = _BRIEF_PARAGRAPH * padding_paragraphs
-        prompts.append(
-            f"{padding}Category: {category}. Audience: {audience}. {ask}{ask_suffix}"
-        )
+        prompts.append(f"{padding}Category: {category}. Audience: {audience}. {ask}{ask_suffix}")
     return prompts
 
 

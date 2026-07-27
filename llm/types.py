@@ -19,10 +19,10 @@ the empty-answer case unrepresentable-by-accident.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 
 
-class FinishReason(str, Enum):
+class FinishReason(StrEnum):
     """Why generation stopped, collapsed to the cases callers act on.
 
     Vertex exposes 17 `FinishReason` values, most of which are image-modality
@@ -38,7 +38,7 @@ class FinishReason(str, Enum):
     OTHER = "other"
 
 
-class ServingTier(str, Enum):
+class ServingTier(StrEnum):
     """Which capacity pool served the request.
 
     Vertex reports this per response as `usage_metadata.traffic_type`. It is the
@@ -74,7 +74,7 @@ class Usage:
         """Output tokens the caller actually received as text."""
         return max(0, self.output_tokens - self.reasoning_tokens)
 
-    def __add__(self, other: "Usage") -> "Usage":
+    def __add__(self, other: Usage) -> Usage:
         return Usage(
             input_tokens=self.input_tokens + other.input_tokens,
             output_tokens=self.output_tokens + other.output_tokens,
@@ -125,6 +125,24 @@ class Completion:
     attempts: int = 1
     serving_tier: ServingTier = ServingTier.UNKNOWN
     raw_finish_reason: str | None = None
+
+    retry_status_codes: tuple[int | None, ...] = ()
+    """Status code of each failed attempt that was retried.
+
+    Carried per-completion rather than collected through ambient state, so a
+    request's retry history cannot be confused with a concurrent request's.
+    Separates 429 (throttling) from 5xx (backend faults) after the fact."""
+    backoff_s: float = 0.0
+    """Time spent asleep between attempts. The part of `latency_s` that is this
+    client waiting, not the service responding."""
+    admission_wait_s: float = 0.0
+    """Time spent blocked on the concurrency limiter before the request was even
+    issued. Also part of `latency_s` and also not the service's fault.
+
+    Recorded because without it a limiter that is too tight is indistinguishable
+    from a backend that is slow: both show up purely as latency. It is the only
+    signal that can see client-side backpressure, since an open-loop arrival
+    schedule is met by task creation whether or not the request can proceed."""
 
     @property
     def ok(self) -> bool:

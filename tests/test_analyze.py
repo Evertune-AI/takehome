@@ -14,8 +14,14 @@ from llm.types import Usage
 
 def record(**kwargs) -> RequestRecord:
     base = dict(
-        run_id="r", seq=0, workload="short", started_at=1000.0, latency_s=1.0,
-        input_tokens=100, output_tokens=200, cost_usd=0.001,
+        run_id="r",
+        seq=0,
+        workload="short",
+        started_at=1000.0,
+        latency_s=1.0,
+        input_tokens=100,
+        output_tokens=200,
+        cost_usd=0.001,
     )
     base.update(kwargs)
     return RequestRecord(**base)
@@ -89,10 +95,7 @@ def test_clean_and_retried_latencies_are_reported_separately():
 
 def test_reasoning_latency_regression_recovers_a_known_slope():
     """1 second of latency per 1000 reasoning tokens, planted exactly."""
-    records = [
-        record(seq=i, reasoning_tokens=i * 100, latency_s=0.5 + i * 0.1)
-        for i in range(20)
-    ]
+    records = [record(seq=i, reasoning_tokens=i * 100, latency_s=0.5 + i * 0.1) for i in range(20)]
     summary = summarize(records)
 
     assert summary.reasoning_latency_corr is not None

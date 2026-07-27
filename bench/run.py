@@ -16,9 +16,10 @@ import asyncio
 import json
 import os
 import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any
 
 from bench.analyze import render_markdown, summarize
 from bench.harness import RunConfig, RunResult, run_closed_loop, run_open_loop
@@ -26,7 +27,7 @@ from bench.pricing import PRICING_CHECKED, PRICING_SOURCE, estimate_cost
 from bench.record import RunWriter
 from bench.workloads import WORKLOADS
 from llm.concurrency import AdaptiveLimiter, Limiter, StaticLimiter
-from llm.gemini import DEFAULT_MODEL, Gemini
+from llm.gemini import DEFAULT_MODEL, Gemini, _aclose_genai_client
 from llm.retry import RetryPolicy
 
 DEFAULT_RESULTS_DIR = Path("bench/results")
@@ -115,7 +116,11 @@ def _soak() -> list[RunSpec]:
             label="soak",
             concurrency=16,
             duration_s=600,
-            est_requests=1200,
+            # Measured: this run issues ~1,030/min at c=16. The original 1,200
+            # guess under-priced it by 8.6x and spent $1.27 against a $0.31
+            # estimate. Duration-bounded runs must be estimated from observed
+            # throughput, not from a hopeful round number.
+            est_requests=10_300,
             notes="sustained; looks for DSQ drift, leaks, connection churn",
         )
     ]
@@ -324,9 +329,7 @@ def _build_shared_client(project: str, location: str | None) -> Any:
         enterprise=True,
         project=project,
         location=location or "us-central1",
-        http_options=genai_types.HttpOptions(
-            timeout=int(DEFAULT_TIMEOUT_MS), retry_options=None
-        ),
+        http_options=genai_types.HttpOptions(timeout=int(DEFAULT_TIMEOUT_MS), retry_options=None),
     )
 
 
@@ -344,9 +347,7 @@ async def _warm_up(
     spec = RunSpec(label="warmup", concurrency=concurrency, n_requests=concurrency * 2)
     provider = _make_provider(spec, model, project, location, shared_client=client)
     config = RunConfig(workload=WORKLOADS["short"], reasoning_tokens=0, label="warmup")
-    await run_closed_loop(
-        provider, config, concurrency=concurrency, n_requests=concurrency * 2
-    )
+    await run_closed_loop(provider, config, concurrency=concurrency, n_requests=concurrency * 2)
 
 
 async def _run_spec(
@@ -424,7 +425,10 @@ async def run_experiment(
         if not specs:
             raise SystemExit(f"no run labelled {only!r} in experiment {experiment!r}")
 
-    out_dir.mkdir(parents=True, exist_ok=True)
+    # ASYNC240: a blocking syscall in an async function, but it runs once before
+    # any load is offered. Pulling in anyio to avoid one mkdir would be a
+    # dependency for nothing.
+    out_dir.mkdir(parents=True, exist_ok=True)  # noqa: ASYNC240
 
     shared_client = None
     if any(s.warm_client for s in specs) and project:
@@ -432,8 +436,11 @@ async def run_experiment(
         shared_client = _build_shared_client(project, location)
         print(f"warming shared connection pool to concurrency {peak}...")
         await _warm_up(
-            model=model, project=project, location=location,
-            client=shared_client, concurrency=peak,
+            model=model,
+            project=project,
+            location=location,
+            client=shared_client,
+            concurrency=peak,
         )
 
     results = []
@@ -441,7 +448,10 @@ async def run_experiment(
         for spec in specs:
             print(f"\n▶ {spec.label} — {spec.notes}")
             result = await _run_spec(
-                spec, model=model, project=project, location=location,
+                spec,
+                model=model,
+                project=project,
+                location=location,
                 out_dir=out_dir,
                 shared_client=shared_client if spec.warm_client else None,
             )
@@ -454,9 +464,10 @@ async def run_experiment(
             results.append(result)
     finally:
         if shared_client is not None:
-            close = getattr(getattr(shared_client, "aio", None), "close", None)
-            if close is not None:
-                await close()
+            # Uses the provider's helper: probing for `close` on the async
+            # client finds nothing (it exposes `aclose`), so the old form left
+            # the shared pool open for the whole process.
+            await _aclose_genai_client(shared_client)
     return results
 
 
@@ -468,7 +479,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="actually issue requests and spend money. Without it, prints the plan only.",
     )
-    parser.add_argument("--only", default=None, help="run a single labelled run from the experiment")
+    parser.add_argument(
+        "--only", default=None, help="run a single labelled run from the experiment"
+    )
     parser.add_argument("--model", default=os.getenv("GEMINI_MODEL", DEFAULT_MODEL))
     parser.add_argument("--project", default=os.getenv("GOOGLE_CLOUD_PROJECT"))
     parser.add_argument("--location", default=os.getenv("GOOGLE_CLOUD_LOCATION", "us-central1"))

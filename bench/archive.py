@@ -18,10 +18,11 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import os
 import zipfile
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Sequence
 
 ARCHIVE_NAME = "runs.zip"
 
@@ -88,9 +89,7 @@ def discover(*paths: str | Path) -> list[RunRef]:
             archive = path / ARCHIVE_NAME
             if archive.exists():
                 refs.extend(_archive_refs(archive))
-            candidates = sorted(
-                list(path.glob("*.jsonl")) + list(path.glob("*.jsonl.gz"))
-            )
+            candidates = sorted(list(path.glob("*.jsonl")) + list(path.glob("*.jsonl.gz")))
             refs.extend(_loose_ref(p) for p in candidates)
         elif path.suffix == ".zip":
             refs.extend(_archive_refs(path))
@@ -126,12 +125,19 @@ def pack(directory: str | Path, *, remove: bool = True) -> tuple[Path, int]:
             existing = {n: zf.read(n) for n in zf.namelist()}
 
     for path in loose:
-        name = path.name.removesuffix(".gz")
+        # Key by the full filename: stripping `.gz` made `foo.jsonl` and
+        # `foo.jsonl.gz` collide, silently dropping one and then unlinking both.
+        name = path.name
         existing[name] = _loose_ref(path).read_text().encode("utf-8")
 
-    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+    # Write to a temporary file and swap. Opening the archive with mode "w"
+    # truncates it, so a crash between truncate and rewrite would destroy the
+    # only copy of every number in the write-up.
+    tmp = archive.with_suffix(archive.suffix + ".tmp")
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
         for name in sorted(existing):
             zf.writestr(name, existing[name])
+    os.replace(tmp, archive)
 
     if remove:
         for path in loose:

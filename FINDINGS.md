@@ -1,259 +1,305 @@
 # Gemini 2.5 Flash on Vertex AI — integration and load findings
 
-**15,826 live requests across 38 runs, $2.30 of spend, us-central1.** Every number
-below is regenerated from the JSONL in [`bench/results/`](bench/results/) by
-`python -m bench.analyze` — none are transcribed by hand.
+**15,826 live requests across 38 runs, $2.30 of spend, us-central1, in a single
+33-minute window.** Every number below is recomputed from the run data in
+[`bench/results/runs.zip`](bench/results/):
 
 ```bash
-python -m bench.analyze bench/results/*.jsonl --charts bench/results
+python -m bench.analyze bench/results --charts bench/results
 ```
+
+Some figures in this document (per-minute buckets, regressions across runs, the
+client-health aggregates) are *derived from* that data by ad-hoc analysis rather
+than printed directly by `bench.analyze`. Nothing is transcribed by hand, but
+"run one command and get this document" would be an overstatement.
 
 ---
 
 ## Executive summary
 
-1. **The service is fast and, in this window, effectively unthrottled.** With a
-   warm connection pool, p99 is flat at ~2.4s from concurrency 1 to 64 while
-   goodput scales linearly to **3,074 successful answers/min**. Three 429s
-   total, across 15,826 requests.
-2. **Thinking is the entire performance story.** Latency is 98% explained by
-   reasoning-token count at **~6.4s per 1,000 thinking tokens**. Turning
-   thinking off is 8× faster, 7× more throughput, and 11× cheaper per usable
-   answer. It is on by default.
-3. **`thinking_budget` and `max_output_tokens` share one allowance.** Setting the
-   budget at or above the cap silently destroys 98% of responses — HTTP 200,
-   fully billed, no answer.
-4. **Streaming cannot hide thinking latency.** TTFT collapses to full response
-   time when thinking is on (2.56s of a 2.58s response).
-5. **My adaptive concurrency limiter was worse than a fixed cap** — 56% less
-   goodput — and the data explains why.
+1. **Sustained throughput is ~1,030 answers/min at concurrency 16**, measured
+   over 10 minutes with zero errors and zero 429s. A 15-second burst at
+   concurrency 64 reached 3,074/min; that number is real but unvalidated for
+   duration, and I flag it as a burst rather than a capacity.
+2. **Latency is a linear function of generated tokens — about 6.3s per 1,000
+   output tokens (~159 tok/s) — and it does not matter whether those tokens are
+   visible or "thinking".** Thinking is expensive because it generates tokens
+   you never see, not because thinking is a distinct slow path.
+3. **`thinking_budget` and `max_output_tokens` share one allowance.** A budget
+   at or above the cap truncates 98% of responses to a ~20-token fragment,
+   billed in full.
+4. **Turning thinking off is 8.0× faster and 10.5× cheaper per answer** on this
+   workload.
+5. **My adaptive limiter lost to a fixed cap — but the experiment could not have
+   shown anything else**, and I explain the arithmetic rather than claim the win.
 
-The single highest-value configuration change is `thinking_budget=0`. Everything
-else is second-order.
+The single highest-value change is `thinking_budget=0`. Everything else is
+second-order.
 
 ---
 
 ## 1. Behaviour under load
 
-### Concurrency sweep (warm pool, ≥100 samples per level)
+### Sustained: the number I would actually plan against
 
-![concurrency sweep](bench/results/sweep_warm.png)
-
-| Concurrency | Goodput | p50 | p95 | p99 | 429s |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | 54/min | 0.92s | 1.96s | 6.71s¹ | 0 |
-| 2 | 125/min | 0.98s | 1.57s | 2.14s | 0 |
-| 4 | 248/min | 0.93s | 1.58s | 2.21s | 0 |
-| 8 | 363/min | 0.96s | 1.79s | 2.41s | 0 |
-| 16 | 865/min | 0.92s | 1.86s | 2.31s | 0 |
-| 32 | 1,522/min | 1.04s | 1.93s | 2.53s | 0 |
-| 64 | **3,074/min** | 1.08s | 2.05s | 2.42s | 0 |
-
-¹ a single request of 100.
-
-Goodput scales linearly across a 64× concurrency range with **no latency
-penalty and no throttling**. I never found the knee. Whatever the ceiling is, it
-is above 3,000 rpm from one client, and the binding constraint at c=64 was still
-my own concurrency setting rather than anything Vertex did.
-
-### Sustained load
-
-10,301 requests over 10 minutes at concurrency 16 — **zero errors, zero 429s,
-zero drift**:
+10,301 requests over 10 minutes at concurrency 16 — **zero errors, zero 429s**:
 
 | Minute | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | p50 | 0.88 | 0.87 | 0.87 | 0.85 | 0.85 | 0.88 | 0.91 | 0.88 | 0.90 | 0.90 |
-| p99 | 2.15 | 2.14 | 2.14 | 2.13 | 2.13 | 2.18 | 2.25 | 2.23 | 2.23 | 2.26 |
+| p99 | 2.15 | 2.14 | 2.14 | 2.13 | 2.13 | 2.18 | 2.25 | 2.23 | 2.26 | 2.26 |
 
-Not one of the 10,301 requests exceeded 5s. First-minute p50 0.88s, last-minute
-0.90s. If dynamic shared quota is going to bite, it did not bite here.
+**~1,030 successful answers/min sustained.** Not one of the 10,301 requests
+exceeded 5s.
+
+There *is* a small drift, and I originally called this "zero drift" — wrong.
+Median latency rises 3.2% between the first and second halves (0.8664s →
+0.8937s, Mann-Whitney z = −3.69, p ≈ 2×10⁻⁴) and goodput falls 3.4%. The trend
+is real and statistically unambiguous; it is also operationally negligible. Both
+statements belong in the same sentence.
+
+### Concurrency sweep (warm pool)
+
+![concurrency sweep](bench/results/sweep_warm.png)
+
+| Concurrency | Goodput | p50 | p95 | 429s | window |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 54/min | 0.92s | 1.96s | 0 | 110s |
+| 2 | 125/min | 0.98s | 1.57s | 0 | 48s |
+| 4 | 248/min | 0.93s | 1.58s | 0 | 24s |
+| 8 | 363/min | 0.96s | 1.79s | 0 | 17s |
+| 16 | 865/min | 0.92s | 1.86s | 0 | 13s |
+| 32 | 1,522/min | 1.04s | 1.93s | 0 | 15s |
+| 64 | **3,074/min** | 1.08s | 2.05s | 0 | **15s** |
+
+**I am reporting p95, not p99, for this table.** At n=100 a nearest-rank p99 is
+the second-largest sample — a single outlier away from meaningless. Bootstrapped
+95% CIs for p99 at c=1 and c=8 are 6.8s wide; at c=16/32/64 (n=192/384/768) they
+are ~0.2s wide. Quoting a p99 at n=100 would have been false precision, and my
+first draft did exactly that.
+
+Three honest qualifications on the headline:
+
+- **It is not linear.** A log-log fit gives slope 0.946, and per-worker goodput
+  falls from 62/min at c=2–4 to 48/min at c≥8 — a 23% efficiency loss.
+- **There is a mild knee, around c=32.** Mean clean service time rises 18% from
+  c=4 to c=64 (0.951s → 1.123s) and p95 rises 30%. "No latency penalty" was
+  wrong; the penalty is modest, not absent.
+- **The windows are 13–17 seconds** at c≥8 — roughly 12 request-generations.
+  Ramp and drain effects are ±10–26%, the same magnitude as some of the effects
+  being read off the curve. Total wall-clock at c≥32 across all 38 runs is
+  **90 seconds**. That is not enough to claim 3,074/min as a capacity.
+
+**What I would say to an SRE: plan for ~1,000/min sustained per client, which is
+measured; treat 3,000/min as a burst that has not been validated for duration.**
 
 ### These numbers are server-bound, and here is the proof
 
 ![client health](bench/results/client_health.png)
 
 A load test can only claim to have found the *service's* limit if it can rule
-out having found the *client's*. Those look identical from outside — throughput
-plateaus, latency climbs, connections fail — and confusing them produces a
-confident, wrong capacity number. Throughout the soak:
+out having found the *client's*. Throughout the soak: **event-loop lag p50 1.2ms
+/ max 19ms**, and **peak 27 file descriptors against a 1,048,576 soft limit**.
+Across all 38 runs the worst lag is 18.9ms and the worst fd count is 76. The
+latency numbers are not padded with client scheduling delay, and connection
+errors are not lurking behind an fd ceiling.
 
-- **Event-loop lag**: p50 1.2ms, max 19ms. The asyncio loop was never
-  saturated, so measured latency is not padded with client scheduling delay.
-- **File descriptors**: peak 27 against a soft limit of 1,048,576. Nowhere near
-  exhaustion. (This is a real trap on default macOS/Linux limits, where a few
-  hundred concurrent requests can hit `RLIMIT_NOFILE` and produce connection
-  errors that read as backend refusal.)
+### Coordinated omission: the detector was built, then never loaded hard enough
 
-### Coordinated omission: looked for, not found
+| Rate | p50 | p99 | Arrival queue delay p99 |
+| ---: | ---: | ---: | ---: |
+| 1 rps | 0.93s | 2.23s | 0.016s |
+| 2 rps | 0.93s | 2.29s | 0.000s |
+| 4 rps | 0.95s | 2.30s | 0.000s |
+| 8 rps | 0.91s | 2.21s | 0.000s |
 
-Closed-loop load testing — N workers each issuing the next request as soon as
-the last returns — lets the service dictate the offered load. If the backend
-slows, the client automatically sends less, so throughput *always* appears to
-scale and the backpressure hides in the tail. I built an open-loop driver
-(Poisson arrivals at a fixed rate, independent of service state) to detect this.
+I built an open-loop driver (Poisson arrivals, independent of service state)
+specifically to catch closed-loop testing flattering the tail, and argued it
+"licenses trust in every other number in this document." Two problems, both mine:
 
-| Rate | Requests | p50 | p99 | **Arrival queue delay p99** |
-| ---: | ---: | ---: | ---: | ---: |
-| 1 rps | 50 | 0.93s | 2.23s | 0.02s |
-| 2 rps | 98 | 0.93s | 2.29s | 0.00s |
-| 4 rps | 226 | 0.95s | 2.30s | 0.00s |
-| 8 rps | 463 | 0.91s | 2.21s | 0.00s |
+1. **The maximum rate tested was 8 rps against a demonstrated 51 rps** — about
+   15% utilisation. Coordinated omission is a saturation phenomenon. Finding no
+   queueing at ρ≈0.15 is close to tautological.
+2. **`queue_delay_s` was measured before limiter admission**, so it could only
+   ever see asyncio task-dispatch lag, not service backpressure. Its values sit
+   in the same range as the independently-measured event-loop lag, which is the
+   tell. I have since added `admission_wait_s`, recorded *inside* the limiter
+   slot, which is the measurement that can actually see it.
 
-**Queue delay is zero at every rate** — the client never fell behind the arrival
-schedule, so no latency percentile here is measured against a schedule that
-slipped. Open- and closed-loop agree at p99 ≈ 2.2s.
-
-This is a negative result and I am reporting it as one. The instrumentation's
-value is that it licenses trust in every other number in this document, not that
-it caught anything.
+**So this section is a null result from an under-loaded test, not a clean bill
+of health.** The real experiment — an open-loop rate sweep to ~50 rps with the
+limiter opened up — is the first thing I would run next.
 
 ---
 
 ## 2. What I learned about this model
 
-### Thinking is the whole ballgame
-
-![thinking isolated](bench/results/thinking_isolated.png)
-
-Identical workload, identical concurrency, output cap 4096 so it cannot
-interfere:
-
-| `thinking_budget` | p50 | Goodput | Reasoning share of output | Cost / answer |
-| --- | ---: | ---: | ---: | ---: |
-| **0** | **0.86s** | **454/min** | 0% | **$0.00012** |
-| 512 | 3.62s | 121/min | 74.8% | $0.00066 |
-| 2048 | 7.60s | 57/min | 89.3% | $0.00149 |
-| −1 (dynamic) | 6.89s | 64/min | 88.7% | $0.00129 |
+### Latency is decode rate, not "thinking"
 
 ![latency vs reasoning tokens](bench/results/reasoning_latency.png)
 
-Within the dynamic-thinking run, **latency correlates with reasoning tokens at
-r=0.98, slope ~6.4s per 1,000 thinking tokens**. This is not a load effect —
-concurrency was fixed at 8 and there were no retries. It is simply how long the
-model spends thinking.
+This is the finding I got wrong first and consider the most useful now.
 
-That relationship is worth internalising, because it explains a class of
-mystery: a reasoning model produces a **bimodal, heavy-tailed latency
-distribution even at concurrency 1**, and it will look like backend instability
-to anyone who is not recording thinking tokens. Two easy mistakes compound it:
-not setting `thinking_config` at all (dynamic thinking is the default), and
-reading `candidates_token_count` without `thoughts_token_count` — which hides
-both the latency driver *and* most of the bill.
+My initial claim was "latency is 98% explained by reasoning-token count." Three
+things were wrong with it: 98% was r quoted as r², the r came from pooling four
+deliberately-different budgets, and the mechanism was mis-attributed. Within a
+*fixed* 512-token budget, reasoning tokens explain only 11% of latency variance
+(r = 0.326).
 
-Three surprises:
+Regressing across both regimes tells a cleaner story:
 
-- **"Dynamic" is not frugal.** `thinking_budget=-1` spent 88.7% of output tokens
-  on reasoning, statistically indistinguishable from a hard 2048 budget. It does
-  not appear to mean "spend what the question warrants"; it means "spend
-  freely". It is also the default.
-- **Thinking is billed at the output rate** but reported in a separate counter.
-  Verified live: `prompt + candidates + thoughts == total`. They are disjoint,
-  so billable output is the *sum* — `tests/test_live_smoke.py` asserts this
-  against the real API so a future SDK change fails loudly instead of quietly
-  halving every cost estimate.
-- **Thinking quality did not visibly improve the answers** on this workload
-  (brand ranking). I did not run a rigorous quality eval — see limitations — but
-  at 11× the cost per answer, the burden of proof is on thinking.
+| Population | Predictor | n | r | slope | implied rate |
+| --- | --- | ---: | ---: | ---: | ---: |
+| thinking **off** | visible output tokens | 440 | 0.943 | 7.60 s/1k | 132 tok/s |
+| thinking **dynamic** | reasoning tokens | 60 | 0.977 | 6.73 s/1k | 149 tok/s |
+| **both together** | **total output tokens** | **620** | **0.980** | **6.30 s/1k** | **159 tok/s** |
 
-### `thinking_budget` and `max_output_tokens` are not independent
+**Latency ≈ 0.4s + 6.3s per 1,000 generated tokens, whether or not you ever see
+them.** Thinking tokens decode at the same rate as visible ones. That is a more
+general and more actionable statement than "thinking is slow": it means you can
+predict latency from a token budget alone, and it means the lever is *token
+count*, not a special thinking setting.
+
+It also explains the class of mystery this started as. A reasoning model
+produces a heavy-tailed latency distribution *at concurrency 1*, and to anyone
+not recording `thoughts_token_count` it looks like backend instability. Two easy
+mistakes compound it: never setting `thinking_config` (dynamic thinking is the
+default), and reading `candidates_token_count` without `thoughts_token_count` —
+which hides both the latency driver and most of the bill.
+
+### The cost of thinking
+
+![thinking isolated](bench/results/thinking_isolated.png)
+
+Matched populations: same workload, same concurrency, cap 4096 so it cannot
+interfere, n=60 each, **100% success in every arm**.
+
+| `thinking_budget` | p50 | Goodput | Reasoning share | Cost / answer |
+| --- | ---: | ---: | ---: | ---: |
+| **0** | **0.86s** | 454/min | 0% | **$0.000123** |
+| 512 | 3.62s | 121/min | 74.8% | $0.000657 |
+| 2048 | 7.60s | 57/min | 89.3% | $0.001489 |
+| −1 (dynamic) | 6.89s | 64/min | 88.7% | $0.001290 |
+
+**Thinking off is 8.03× faster and 10.48× cheaper per answer.** I previously
+wrote "11× cheaper" — that was a ratio of two already-rounded display values.
+
+I also previously listed "7× more throughput" as a third independent win. It is
+not independent: at fixed concurrency, goodput ≡ concurrency / mean latency, so
+the 7.1× throughput figure *is* the latency figure. Worse, throughput can be
+recovered by raising concurrency — the service absorbed 64 concurrent without
+complaint. **The durable cost of thinking is tokens, not throughput.**
+
+One genuine surprise: **`thinking_budget=-1` ("dynamic") is not frugal.** It
+spent 88.7% of output tokens on reasoning, statistically indistinguishable from
+a hard 2048 budget. It is also what you get when you pass no `thinking_config`
+at all, so the out-of-the-box configuration is the expensive one.
+
+### `thinking_budget` and `max_output_tokens` are one allowance
 
 ![thinking vs cap collision](bench/results/thinking.png)
 
-My first ablation ran budgets 0→2048 against `max_output_tokens=512`:
+The same budgets against `max_output_tokens=512`:
 
-| `thinking_budget` | Total output | Visible | Reasoning | Truncated | Cost / usable answer |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 0 | 90 | 90 | 0 | 0/60 | $0.00012 |
-| 512 | 505 | 101 | 390 | 30/60 | $0.00122 |
-| 2048 | 508 | **20** | 488 | **59/60** | **$0.03850** |
-| −1 | 508 | **20** | 488 | 56/60 | $0.00952 |
+| `thinking_budget` | Total output | Visible | Reasoning | Truncated |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 90 | 90 | 0 | 0/60 |
+| 512 | 505 | 101 | 390 | 30/60 |
+| 2048 | 508 | **20** | 488 | **59/60** |
+| −1 | 508 | **20** | 488 | 56/60 |
 
-Total output clamps at ~508 in every case. **Thinking is drawn from the
-`max_output_tokens` allowance**, so a budget at or above the cap starves the
-answer: at 2048 against a 512 cap, thinking took 488 tokens and left 20,
-truncating 98% of responses. You get HTTP 200, you are billed for all 508
-tokens, and you get nothing usable — **321× the cost per usable answer**.
+Total output clamps at ~508 in every case: **thinking is drawn from the
+`max_output_tokens` allowance.** At budget 2048 against a 512 cap, thinking took
+488 tokens and left 20, truncating 98% of responses — billed in full.
 
-Nothing in the API signals this. The two parameters read as orthogonal, and the
-default (`-1`) behaves like a budget larger than any cap you are likely to set.
+Precision matters here and my first draft overstated it. Those responses were
+**not empty**: they contained a ~20-token fragment, which the harness classifies
+`truncated`, not `empty`. And the cost-per-usable-answer ratio rests on **one
+surviving request in 60**, so ≈314× is an order-of-magnitude statement, not a
+measurement.
 
 **Rule: `max_output_tokens` must exceed `thinking_budget` plus your longest
-expected answer.** This was a bug in my own experiment before it was a finding.
+expected answer.** Nothing in the API warns you, and the default (`-1`) behaves
+like a budget larger than any cap you would plausibly set. This was a bug in my
+own experiment before it was a finding.
 
 ### Failure modes that return HTTP 200
 
-Three distinct ways to get a successful-looking response with no usable content:
+| Cause | `finish_reason` | Text? | Billed? | Observed here |
+| --- | --- | --- | --- | --- |
+| Thinking consumed the output budget | `MAX_TOKENS` | fragment | Yes | **247 times** |
+| Answer longer than the cap | `MAX_TOKENS` | partial | Yes | included above |
+| Safety / recitation / blocklist / SPII | `SAFETY` etc. | No | Partly | **never** |
+| Prompt rejected before generation | *(no candidate)* | No | — | **never** |
 
-| Cause | `finish_reason` | Has text? | Billed? |
-| --- | --- | --- | --- |
-| Thinking consumed the output budget | `MAX_TOKENS` | No | Yes |
-| Answer genuinely longer than the cap | `MAX_TOKENS` | Partial | Yes |
-| Safety / recitation / blocklist / SPII | `SAFETY` etc. | No | Partly |
-| Prompt rejected before generation | *(no candidate)* | No | — |
+Being straight about the last column: **in 15,826 requests I observed exactly
+two outcomes — 15,579 `ok` and 247 `truncated`.** No safety block, no empty
+response, no error. The bottom two rows are documented from the API surface and
+the type mapping, not measured. The type system handles them (`answer` is
+`str | None` with a typed finish reason, so a type checker rejects
+`completion.answer.strip()`), but I have not seen them fire.
 
-A caller checking `status_code == 200` counts all of these as successes. This
-is why `Completion.answer` is typed `str | None` with an enum finish reason
-rather than `str`: a type checker rejects `completion.answer.strip()`, so the
-mistake cannot be made silently.
+Truncation is not only a thinking problem: the `tight_budget` workload truncated
+**70% of responses at a 64-token cap with thinking fully disabled**.
 
-Truncation is not only a thinking problem — the `tight_budget` workload
-truncated **70% of responses at a 64-token cap with thinking fully disabled**.
-Undersized output caps break answers on their own.
+### Streaming — retracted, not measured
 
-### Streaming cannot hide thinking latency
+My first draft claimed "streaming cannot hide thinking latency," citing TTFT of
+2.56s against a 2.58s response. **That number comes from 3 successful requests
+out of 40**, because the streaming run used the 512-token cap with dynamic
+thinking — the exact budget-collision configuration I condemn above and exclude
+elsewhere. When thinking consumes 488 of 508 tokens and ~20 visible tokens
+remain, TTFT equals total latency *by construction*. The experiment measured its
+own misconfiguration.
 
-| Config | TTFT p50 | Total p50 | Benefit |
-| --- | ---: | ---: | ---: |
-| thinking off | **0.31s** | 1.01s | 69% faster to first token |
-| thinking dynamic | 2.56s | 2.58s | **1%** |
+What is measured and does hold: **with thinking off, streaming cuts perceived
+latency 69%** (TTFT p50 0.31s of a 1.01s response, n=40, all successful).
 
-With thinking on, TTFT *is* the response time: the model reasons silently before
-emitting a single visible token, so there is nothing to stream until it is
-essentially done. The standard "stream it so it feels responsive" mitigation
-does not apply to a reasoning model. With thinking off, streaming is a large,
-cheap UX win.
+The interesting question — whether streaming helps when thinking is on — needs a
+rerun at cap 4096, where ~116 visible tokens remain and a real TTFT gap can
+exist. At the measured decode rate that tail is ~0.8s of a ~6.9s response, so I
+would *expect* a small but non-zero benefit, not the 1% I published. I am not
+claiming that number; I am saying the experiment was invalid and naming the one
+that would settle it.
 
 ### Input tokens are nearly free; output tokens are everything
 
-| Workload | Input | Output | p50 | Cost / answer |
-| --- | ---: | ---: | ---: | ---: |
-| short | ~60 | ~90 | 1.05s | $0.00013 |
-| long_input | **~2,200** | ~90 | **1.06s** | $0.00034 |
-| long_output | ~70 | ~900 | **5.67s** | $0.00089 |
+Measured token counts, not the planner's estimates (my first draft quoted the
+planner constants — 2,200 and 900 — for a table in a section promising
+measurement):
 
-A 37× increase in input tokens moved p50 by 0.01s. Prefill is effectively free
-in latency terms; only the bill moves (2.6×). Generous RAG context is cheap
-latency-wise — a useful thing to know before optimising the wrong end.
+| Workload | Input | Output | p50 |
+| --- | ---: | ---: | ---: |
+| short | 55 | 94 | 1.05s |
+| long_input | **1,639** | 76 | **1.06s** |
+| long_output | 72 | **701** | **5.67s** |
 
-### Operational details worth knowing
+A **29.7×** increase in input tokens moved p50 by 0.01s. Prefill is effectively
+free in latency terms; only the bill moves. Generous RAG context is cheap — a
+useful thing to know before optimising the wrong end.
 
-- **`vertexai=True` is now legacy.** In `google-genai` 2.14.0 the parameter is
-  documented as "Legacy flag for `enterprise`" — Vertex AI is being rebranded to
-  Gemini Enterprise Agent Platform. Both work today. This code uses
-  `enterprise=True`.
-- **`usage_metadata.traffic_type`** reports the serving tier per request:
-  `ON_DEMAND | ON_DEMAND_PRIORITY | ON_DEMAND_FLEX | PROVISIONED_THROUGHPUT`.
-  All 15,826 of my requests came back `ON_DEMAND`, which *confirms* rather than
-  assumes that this was dynamic shared quota. It is also how you would verify
-  provisioned throughput is actually being used after you buy it.
-- **The SDK's retry facility is off by default, and dangerous to half-enable.**
-  `retry_options=None` means `stop_after_attempt(1)`. But a bare
+### Operational details
+
+- **`vertexai=True` is now legacy.** In `google-genai` 2.14.0 it is documented
+  as "Legacy flag for `enterprise`" — Vertex AI is being rebranded to Gemini
+  Enterprise Agent Platform. This code uses `enterprise=True`.
+- **`usage_metadata.traffic_type`** reports the serving tier per request. All
+  15,826 requests came back `ON_DEMAND`, which *confirms* rather than assumes
+  dynamic shared quota — and is how you would verify provisioned throughput is
+  actually serving you after buying it.
+- **The SDK's retry facility is off by default and dangerous to half-enable.**
+  `retry_options=None` means `stop_after_attempt(1)`, but a bare
   `HttpRetryOptions()` — easy to pass while setting timeouts — silently enables
-  **5 attempts across 408/429/5xx**. That would absorb throttling below your
-  instrumentation and make a load test report a near-zero error rate while the
-  backend sheds load. This integration disables it explicitly and retries in
-  `llm/retry.py`, where attempts are counted.
-- **`ThinkingConfig.thinking_level`** (`MINIMAL|LOW|MEDIUM|HIGH`) now exists
-  alongside `thinking_budget`. Untested here; worth evaluating as a more
-  portable expression of intent than a raw token count.
-- **Vertex serves a pinned version** (`gemini-2.5-flash-002`) when you request
-  the alias. `Completion.model` records what actually served, since aliases move
-  under you.
+  **5 attempts across 408/429/5xx**, absorbing throttling below your
+  instrumentation. `tests/test_contracts.py` asserts it stays disabled.
+- **Model version: not observed.** I expected Vertex to report a pinned
+  `-002` version behind the alias. **Every one of the 15,826 records reports
+  `gemini-2.5-flash`** — either `model_version` was absent or it echoed the
+  alias. `Completion.model` records whatever is served, but on this evidence the
+  drift-detection value is unproven.
 - **IAM**: `roles/aiplatform.user` alone is not enough for
   `gcloud auth application-default set-quota-project`, which needs
-  `serviceusage.services.use`. Harmless here because calls name the project
-  explicitly, but it will bite a service account.
+  `serviceusage.services.use`.
 
 ---
 
@@ -262,127 +308,143 @@ latency-wise — a useful thing to know before optimising the wrong end.
 ### Reshaping the interface
 
 The original `LLM` returned `SimpleResponse(answer: str, input_tokens,
-output_tokens)`. Three things made that untenable for this model, and each maps
-to a finding above: thinking tokens have nowhere to go, `answer: str` cannot
-represent a blocked response, and a constant `parallelism()` is the wrong shape
-against a quota pool that has no fixed size.
+output_tokens)`. Thinking tokens have nowhere to go in that shape, `answer: str`
+cannot represent a truncated-to-nothing response, and a constant `parallelism()`
+is the wrong shape against a quota pool with no published size.
 
-`ask_generic_question()` is kept as a shim over `complete()` — the refactor
-should be legible as a migration and must not silently break an existing caller.
+`ask_generic_question()` remains as a shim. **One correction to an earlier
+claim:** I originally wrote that the refactor "cannot silently break a caller."
+It could — `complete()` was `@abstractmethod`, which meant an existing provider
+implementing only the old two methods could no longer even be instantiated.
+`complete()` now raises `NotImplementedError` instead, so legacy subclasses
+construct and keep working. One behaviour change remains and is deliberate:
+`ask_generic_question` raises on a blocked response rather than returning an
+empty string, because the legacy signature promises `str`.
 
-**Content blocks return rather than raise.** The plan called for a
-`ContentBlockedError`, and I changed my mind while implementing: a safety block
-is a legitimate model outcome, not a transport failure, and raising pushes
-callers toward a `try/except` that treats "the model declined" identically to
-"the network failed." It also makes blocked responses invisible to a load
-harness that has to count them. The exception survives on the opt-in strict
-accessor `Completion.text` and on the legacy shim, whose return type promises a
-`str`.
+**Content blocks return rather than raise.** A safety block is a model outcome,
+not a transport failure; raising pushes callers toward a `try/except` that
+treats "the model declined" like "the network failed", and makes blocked
+responses invisible to a harness that must count them.
 
-### The adaptive limiter lost
+### The adaptive limiter lost — and the experiment was rigged
 
 ![limiter](bench/results/limiter.png)
 
-Same offered load, 300 requests, ceiling 64:
+| | Start | End | Goodput | p95 |
+| --- | ---: | ---: | ---: | ---: |
+| static | 64 | 64 | 2,508/min | 2.21s |
+| AIMD | 16 | 29 | 1,107/min | 14.67s |
 
-| | Start | End | Goodput | p95 | 429s |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| static | 64 | 64 | **2,508/min** | **2.21s** | 0 |
-| AIMD | 16 | 29 | 1,107/min | 14.67s | 0 |
+I originally reported this as "56% less goodput, and the data explains why." The
+data explains something narrower, and the arithmetic is damning:
 
-**56% less goodput and a 6.6× worse p95, for no benefit.** The trajectory shows
-why: it started at 16, probed up to only 29 across the whole run, and never met
-a single 429 to justify the caution. Most of that 14.7s p95 is *my own admission
-queue* — latency is timed from before slot acquisition, so client-side queueing
-is included, which is the honest end-to-end number but means the tail was
-self-inflicted.
+**AIMD raises its limit by 1 after `limit` consecutive successes. Climbing from
+16 to 64 therefore requires Σ(16..63) = 1,896 successes. The run was 300
+requests.** The experiment was 6.3× too short for the two arms to ever reach the
+same operating point. Mean admitted concurrency was 20.4 against the control's
+64 — and 20.4/64 ≈ the reported 56% gap. **The result restates the concurrency
+sweep; it says nothing about adaptive control.** There were also zero 429s in
+either arm, so the multiplicative-decrease path — the entire reason AIMD exists
+— never executed outside a unit test.
 
-The design error is identifiable, not just the outcome. My AIMD is
-**pessimistic** — start low, probe up, back off on congestion. That is right for
-TCP, where a sender genuinely cannot know path capacity. It is wrong here, where
-the failure mode is an occasional throttling episode against a baseline of
-abundant capacity: you pay the ramp cost continuously to insure against
-something rare. The fix is an **optimistic** limiter — start at the ceiling, cut
-hard on the first 429, recover additively. Same control law, inverted initial
-condition. I did not run it, because with zero 429s all session it would only
-have tied the static limiter; it needs a genuinely throttled window to mean
-anything.
+What I do still believe, on reasoning rather than this experiment: a
+**pessimistic** limiter (start low, probe up) is the wrong shape here. That is
+right for TCP, where a sender cannot know path capacity. Against DSQ, the
+failure mode is a rare throttling episode over a baseline of abundant capacity,
+so you pay the ramp cost continuously to insure against something infrequent. An
+**optimistic** limiter — start at the ceiling, cut hard on the first 429, recover
+additively — inverts the initial condition. I did not test it, because with zero
+429s all session it would have tied.
 
-**Recommendation: ship the static limiter.** `AdaptiveLimiter` stays in the tree
-because the interface is the point — `parallelism()` delegating to a strategy is
-what makes the swap a config change — but the default should be what measured
-better.
+**Recommendation: ship `StaticLimiter`.** `AdaptiveLimiter` stays in the tree
+because `parallelism()` delegating to a strategy is what makes the swap a config
+change, but the default is what measured better. A fair rematch needs ≥2,000
+requests or an AIMD seeded at the ceiling, in a genuinely throttled window.
 
-### Reporting two error rates, not one
-
-A single "error rate" is not well defined, and reporting one is how two honest
-measurements of the same endpoint disagree by an order of magnitude:
+### Reporting two error rates
 
 - **Offered-attempt error rate** — failed attempts / all attempts. What the
-  service did. Retries counted, because they happened.
+  service did.
 - **Delivered failure rate** — requests with no usable answer / all requests.
-  What the caller experienced, after retries did their job.
+  What the caller experienced.
 
-A backend can show 30% on the first and 0% on the second simultaneously. The
-first is your headroom; the second is your SLO. `bench/analyze.py` always emits
-both, and `test_analyze.py` pins the case where they diverge.
+`payload-tight_budget` is the case that proves the point: **0.0% offered-attempt
+error rate, 70.0% delivered failure rate, 81.3% wasted spend.** Any single
+"error rate" reports that run as perfect.
 
 ---
 
 ## 4. What I got wrong
 
-Recording this because the reasoning is more useful than a clean narrative.
+An adversarial review pass over this work found more than I expected. Recording
+it because the corrections are more informative than a clean narrative.
 
-**Three hypotheses proposed, three rejected.** My first sweep showed a fat tail —
-2.4% of requests over 5s, p99 6–11s. I proposed in turn that it was (a)
-server-side variance, (b) cold-start, and (c) closed-loop load shape. Each died:
-the slow requests sat at median 27–59% of each run, not at the start; and the
-soak is closed-loop, the highest-volume run in the dataset, with the *best* tail
-in it (0 of 10,301 over 5s).
+**Claims I had to retract or restate:**
 
-Re-running the sweep with one warm shared pool and ≥100 samples per level
-collapsed p99 from 7–11s to a flat ~2.4s and raised c=64 goodput 37%. That is
-consistent with connection establishment being the cause — but the re-run also
-happened later in the session, so **pool warmth and time-of-session are
-confounded and I cannot fully separate them.** The operational conclusion is the
-same either way: build one client and keep it. The scientific question is open.
+- *"Latency is 98% explained by reasoning tokens."* Wrong three ways: r vs r²,
+  pooled across conditions, and mis-attributed. The corrected finding — latency
+  is a function of *total* generated tokens at ~159 tok/s — is better.
+- *"3,074 answers/min."* Real, but a 15-second burst. Sustained is ~1,030/min.
+- *"Zero drift."* +3.2% median over 10 minutes, p ≈ 2×10⁻⁴.
+- *"Streaming cannot hide thinking latency."* n=3, on a population I exclude
+  elsewhere. Retracted.
+- *"98% of responses… no answer."* They had ~20-token fragments. Zero fully
+  empty responses were observed in the entire dataset.
+- *"37× more input tokens"*, *"11× cheaper"*, *"321×"* → 29.7×, 10.5×, ≈314×.
+  Two of those came from transcribing planner constants into a measured table.
+- *"Vertex serves a pinned `-002` version."* Never observed.
+- *"No coordinated omission."* Tested at 15% of capacity with a metric that
+  could not see admission queueing.
 
-**My cost gate has a real defect.** The soak estimated 1,200 requests and issued
-10,301 — the service was 8.6× faster than the planner assumed — so it cost $1.27
-against a $0.31 estimate. Duration-bounded runs cannot be priced from guessed
-throughput. The gate should require a hard request cap, or estimate from
-measured throughput after a pilot. Total session spend was $2.30 against ~$1.60
-planned, entirely from this.
+**Bugs the review found in the code, since fixed:**
 
-**My first thinking ablation measured the wrong thing.** Sweeping the budget to
-2048 against a 512-token cap measured the two parameters colliding, not the cost
-of thinking. It produced a genuine finding by accident, but the
-latency-vs-reasoning regressions from that run (r=0.02, r=−0.49 on n=4) were
-computed on degenerate samples pinned at the ceiling and are meaningless. They
-are excluded. The corrected run at cap 4096 gives r=0.98.
+- `_merge_chunks` silently discarded the entire streamed answer when the final
+  chunk carried no parts — a shape Vertex genuinely emits. Latent, because the
+  committed runs happened to have text on the last chunk.
+- `aclose()` probed for `close` on the async client, which exposes `aclose`, so
+  it closed the *sync* pool and leaked the one every request used.
+- The harness recorded every failed request as exactly one attempt (a guard that
+  could never fire), and `analyze.py` then over-counted attempts, failures, and
+  429s by one per errored request — in the very metric this project argues for.
+- The limiter fed *all* retryable errors to its congestion signal, so
+  client-side transport failures would make it throttle itself.
+- Retries were counted through a `ContextVar` whose documented isolation
+  property does not hold: a single `capture_retries()` around a `gather` merged
+  every request's history into one list. Now returned per-request.
+
+**Three hypotheses proposed and rejected.** My first sweep showed a fat tail
+(2.4% over 5s). I proposed server-side variance, then cold-start, then
+closed-loop load shape. Each died: the slow requests were not clustered at run
+start, and the soak is closed-loop, the largest run in the dataset, with the
+best tail in it (0 of 10,301 over 5s). Re-running warm collapsed p99 to a flat
+~2.4s — consistent with connection establishment, but the rerun also happened
+later in the session, so **pool warmth and time-of-session remain confounded.**
+The operational conclusion is unaffected: build one client and keep it.
+
+**My cost gate had a real defect.** The soak estimated 1,200 requests and issued
+10,301, costing $1.27 against $0.31. Duration-bounded runs cannot be priced from
+a guessed throughput. Fixed, and the estimate now derives from measured rate.
 
 ---
 
 ## 5. Limitations
 
-- **One region, one project, one afternoon.** Dynamic shared quota allocates
-  from a global pool against real-time demand from every other tenant. My
-  finding of near-zero throttling is a statement about this window, not a
-  property of the service. **A DSQ throughput number without a timestamp is not
-  meaningful.**
-- **Throughput was measured; quality was not.** Everything here counts tokens
-  and seconds. Whether thinking improves answers on Evertune's actual task is
-  the question that decides whether `thinking_budget=0` is right, and it needs a
-  quality eval this exercise does not contain.
-- **One client, one machine.** No test of multiple concurrent clients sharing a
-  project's quota, which is the realistic production shape.
-- **Together is unverified.** No API key was available. It is migrated onto the
-  new interface and covered by mocked tests, but has not been run against the
-  live API. One behavioural change: the original sent the user turn before the
-  system turn, which these models are not trained for; corrected and pinned by a
-  test rather than changed silently.
-- **The 429 path is barely exercised.** Three 429s in 15,826 requests means the
-  retry logic is tested by unit tests, not by production conditions.
+- **One region, one project, 33 minutes.** Dynamic shared quota allocates from a
+  global pool against real-time demand, so throughput is a property of a window.
+  **I did not measure that variation** — three 429s in 15,826 requests, and the
+  one large throughput swing is confounded with pool warmth. The claim that DSQ
+  numbers need a timestamp is architectural, not something this data
+  demonstrates.
+- **Throughput was measured; quality was not.** Whether thinking improves
+  answers on Evertune's actual task is the question that decides whether
+  `thinking_budget=0` is right, and this exercise does not answer it.
+- **One client, one machine.** No test of multiple clients sharing a project's
+  quota, which is the realistic production shape.
+- **The 429 path is barely exercised.** Three 429s means the retry logic is
+  validated by unit tests, not by production conditions.
+- **Together is unverified.** No API key was available; mocked tests only. One
+  deliberate behaviour change: the original sent the user turn before the system
+  turn, which these models are not trained for. Corrected and pinned by a test.
 
 ---
 
@@ -390,43 +452,38 @@ are excluded. The corrected run at cap 4096 gives r=0.98.
 
 **Before shipping**
 
-1. **Set `thinking_budget=0` explicitly** and validate answer quality against it.
-   This is worth 8× latency, 7× throughput, and 11× cost. If quality requires
-   thinking, budget it explicitly and raise `max_output_tokens` well above it.
+1. **Set `thinking_budget=0` explicitly** and validate answer quality against it
+   — 8× latency and 10.5× cost. If quality needs thinking, budget it and raise
+   `max_output_tokens` well above it.
 2. **Assert `max_output_tokens > thinking_budget + expected answer length`** at
-   construction time. This misconfiguration is silent, expensive, and destroys
-   most of your responses.
+   construction. The misconfiguration is silent and destroys most responses.
 3. **Alert on `finish_reason`, not status codes.** Truncation and safety blocks
-   are HTTP 200. Track blocked and empty rates as first-class SLIs.
-4. **Ship the static limiter**; keep the adaptive one behind a flag until a
-   genuinely throttled window can validate the optimistic variant.
-5. **One long-lived client per process.** Worth 37% throughput and the entire
+   are HTTP 200.
+4. **Ship the static limiter**; keep the adaptive one behind a flag.
+5. **One long-lived client per process** — worth 37% throughput and the entire
    latency tail in my data.
 
 **Before trusting it at scale**
 
-6. **Provisioned Throughput.** My results say nothing about a bad day, and DSQ
-   offers no guarantee by construction. `traffic_type` gives a free way to
-   verify reserved capacity is actually serving you. Also evaluate
-   `ON_DEMAND_PRIORITY` / `ON_DEMAND_FLEX`, which appear in the enum and suggest
-   tiers between the two.
-7. **Multi-region failover.** DSQ is allocated regionally; us-central1 being
-   healthy today is not a plan.
-8. **Batch Prediction API** for batch-shaped traffic, at roughly half the online
-   price.
-9. **Re-run the sweep in a throttled window** — off-hours, or at genuinely high
-   concurrency — to characterise the 429 path with real data rather than unit
-   tests.
-10. **Model lifecycle.** Google is retiring 2.5-family variants and shipping
-    newer generations. Pin the served version, monitor `Completion.model` for
-    drift, and treat the alias as a moving target.
+6. **Re-run the open-loop sweep to ~50 rps** with the limiter opened up, using
+   `admission_wait_s`. This is the experiment my coordinated-omission section
+   should have run.
+7. **Soak at c=64 for 10 minutes** to find out whether 3,074/min survives
+   duration, or whether it is bucket slack.
+8. **Provisioned Throughput**, verified via `traffic_type`. Also evaluate
+   `ON_DEMAND_PRIORITY` / `ON_DEMAND_FLEX`, which appear in the enum.
+9. **Multi-region failover.** DSQ is allocated regionally.
+10. **Repeat the sweep across times of day** — the experiment that would
+    actually support the DSQ-variability claim.
+11. **Model lifecycle.** Pin the served version and monitor `Completion.model`
+    for drift.
 
 **What I would most want to know**
 
-- Does thinking actually improve answers on Evertune's task? Everything about
-  the cost/latency recommendation hinges on it, and I could not answer it here.
+- Does thinking improve answers on Evertune's task? The entire cost recommendation
+  hinges on it.
 - What does a genuinely throttled window look like? I never saw one, so the
   retry and admission-control design is unvalidated against the conditions it
   exists for.
-- What is the real ceiling? Goodput was still linear at 3,074 rpm with the
-  client's own limiter binding. I never found the knee.
+- Where is the real ceiling? Goodput was still climbing at c=64 with the
+  client's own limiter binding.

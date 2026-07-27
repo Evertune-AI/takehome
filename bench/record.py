@@ -23,9 +23,10 @@ from __future__ import annotations
 import gzip
 import json
 import os
+from collections.abc import Iterable, Iterator
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any
 
 from llm.types import Completion
 
@@ -54,6 +55,11 @@ class RequestRecord:
     retry_status_codes: list[int | None] = field(default_factory=list)
     """Status code per failed attempt, so 429 (throttling) can be separated from
     5xx (backend faults) rather than lumped into one 'errors' bucket."""
+    admission_wait_s: float = 0.0
+    """Time blocked on our own concurrency limiter before the request was issued.
+
+    Distinguishes "the service is slow" from "our limiter is too tight" — they
+    are identical in a latency histogram otherwise."""
     backoff_s: float = 0.0
     """Total time spent asleep between attempts. The part of end-to-end latency
     that is the client's own waiting, not the service's response time."""
@@ -89,7 +95,11 @@ def outcome_for(completion: Completion) -> str:
         return "truncated" if completion.answer else "empty"
     if not completion.answer:
         return "empty"
-    return "ok"
+    # Defer to Completion.ok for the success case so the provider layer and the
+    # harness cannot disagree about what "delivered" means. Without this, an
+    # unmapped finish reason with text counted as goodput here while the
+    # provider reported ok=False.
+    return "ok" if completion.ok else "other"
 
 
 class RunWriter:
@@ -120,7 +130,7 @@ class RunWriter:
         if not self._fh.closed:
             self._fh.close()
 
-    def __enter__(self) -> "RunWriter":
+    def __enter__(self) -> RunWriter:
         return self
 
     def __exit__(self, *exc_info: object) -> None:
@@ -167,6 +177,8 @@ def read_run(source: Any) -> tuple[dict[str, Any], list[RequestRecord], list[dic
     return meta, records, samples
 
 
-def iter_runs(paths: Iterable[str | os.PathLike[str]]) -> Iterator[tuple[dict[str, Any], list[RequestRecord], list[dict[str, Any]]]]:
+def iter_runs(
+    paths: Iterable[str | os.PathLike[str]],
+) -> Iterator[tuple[dict[str, Any], list[RequestRecord], list[dict[str, Any]]]]:
     for path in paths:
         yield read_run(path)

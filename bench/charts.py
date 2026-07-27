@@ -9,16 +9,17 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Iterable, Sequence
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any
 
 import matplotlib
 
 matplotlib.use("Agg")  # no display in CI or over SSH
-import matplotlib.pyplot as plt  # noqa: E402
+import matplotlib.pyplot as plt
 
-from bench.analyze import summarize_file  # noqa: E402
-from bench.record import read_run  # noqa: E402
+from bench.analyze import summarize_file
+from bench.record import read_run
 
 _OK = "#1f77b4"
 _BAD = "#d62728"
@@ -65,16 +66,25 @@ def sweep_chart(paths: Sequence[Path], out: Path) -> Path | None:
     axes[0].set_ylabel("successful answers / s")
 
     axes[1].plot(
-        xs, [s.offered_attempt_error_rate * 100 for s in sums], "o-",
-        color=_BAD, label="offered-attempt error rate",
+        xs,
+        [s.offered_attempt_error_rate * 100 for s in sums],
+        "o-",
+        color=_BAD,
+        label="offered-attempt error rate",
     )
     axes[1].plot(
-        xs, [s.delivered_failure_rate * 100 for s in sums], "s--",
-        color=_OK, label="delivered failure rate",
+        xs,
+        [s.delivered_failure_rate * 100 for s in sums],
+        "s--",
+        color=_OK,
+        label="delivered failure rate",
     )
     axes[1].plot(
-        xs, [s.throttle_rate * 100 for s in sums], "^:",
-        color=_ALT, label="429 rate",
+        xs,
+        [s.throttle_rate * 100 for s in sums],
+        "^:",
+        color=_ALT,
+        label="429 rate",
     )
     # Only claim the two rates diverge when they actually do. On a run with no
     # throttling this panel is three flat zeros, and keeping the assertive title
@@ -86,9 +96,14 @@ def sweep_chart(paths: Sequence[Path], out: Path) -> Path | None:
     if worst == 0:
         axes[1].set_title("No errors at any concurrency")
         axes[1].text(
-            0.5, 0.5, f"0 failed attempts across\n{sum(s.requests for s in sums)} requests",
-            transform=axes[1].transAxes, ha="center", va="center",
-            fontsize=11, color=_MUTED,
+            0.5,
+            0.5,
+            f"0 failed attempts across\n{sum(s.requests for s in sums)} requests",
+            transform=axes[1].transAxes,
+            ha="center",
+            va="center",
+            fontsize=11,
+            color=_MUTED,
         )
         axes[1].set_ylim(0, 1)
     else:
@@ -99,7 +114,9 @@ def sweep_chart(paths: Sequence[Path], out: Path) -> Path | None:
     axes[1].legend(fontsize=8)
 
     for key, style, color in (("p50", "o-", _OK), ("p95", "s--", _ALT), ("p99", "^:", _BAD)):
-        axes[2].plot(xs, [s.latency.get(key, math.nan) for s in sums], style, color=color, label=key)
+        axes[2].plot(
+            xs, [s.latency.get(key, math.nan) for s in sums], style, color=color, label=key
+        )
     axes[2].set_title("Latency percentiles vs concurrency")
     axes[2].set_xlabel("closed-loop concurrency")
     axes[2].set_ylabel("seconds")
@@ -131,7 +148,9 @@ def thinking_chart(paths: Sequence[Path], out: Path) -> Path | None:
     fig, axes = plt.subplots(1, 3, figsize=(15, 4.2))
 
     axes[0].bar(idx, [s.latency.get("p50", math.nan) for s in sums], color=_OK, label="p50")
-    axes[0].bar(idx, [s.latency.get("p95", math.nan) for s in sums], color=_ALT, alpha=0.5, label="p95")
+    axes[0].bar(
+        idx, [s.latency.get("p95", math.nan) for s in sums], color=_ALT, alpha=0.5, label="p95"
+    )
     axes[0].set_title("Latency vs thinking budget")
     axes[0].set_ylabel("seconds")
     axes[0].legend(fontsize=8)
@@ -177,17 +196,24 @@ def reasoning_latency_chart(paths: Sequence[Path], out: Path) -> Path | None:
     mean_x, mean_y = sum(xs) / n, sum(ys) / n
     sxx = sum((x - mean_x) ** 2 for x in xs)
     if sxx > 0:
-        slope = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys)) / sxx
+        slope = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys, strict=True)) / sxx
         intercept = mean_y - slope * mean_x
         x0, x1 = min(xs), max(xs)
         ax.plot(
-            [x0, x1], [intercept + slope * x0, intercept + slope * x1],
-            color=_BAD, lw=2,
+            [x0, x1],
+            [intercept + slope * x0, intercept + slope * x1],
+            color=_BAD,
+            lw=2,
             label=f"{slope * 1000:.2f}s per 1k reasoning tokens",
         )
         ax.legend(fontsize=9)
 
-    ax.set_title("Latency is a function of reasoning tokens, not just load")
+    # Deliberately not "latency is a function of reasoning tokens": this is a
+    # pooled fit across deliberately-different budgets, so its r is inflated by
+    # between-condition separation. Within a fixed 512-token budget the same
+    # relationship has r=0.33. The slope is the robust part; the correlation is
+    # not, and the title should not imply otherwise.
+    ax.set_title("Latency scales with generated tokens (pooled across budgets)")
     ax.set_xlabel("reasoning (thinking) tokens")
     ax.set_ylabel("end-to-end latency (s), no-retry requests only")
     ax.grid(alpha=0.3)
@@ -243,7 +269,9 @@ def open_loop_chart(paths: Sequence[Path], out: Path) -> Path | None:
         ax.plot(
             [t - t0 for t, _ in points],
             [d for _, d in points],
-            ".", ms=3, alpha=0.6,
+            ".",
+            ms=3,
+            alpha=0.6,
             label=meta.get("label", getattr(path, "label", None) or Path(str(path)).stem),
         )
         plotted = True

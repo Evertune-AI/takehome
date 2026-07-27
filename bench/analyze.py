@@ -22,9 +22,10 @@ from __future__ import annotations
 import argparse
 import json
 import math
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any
 
 from bench.record import RequestRecord, read_run
 
@@ -121,7 +122,7 @@ def _corr_and_slope(xs: Sequence[float], ys: Sequence[float]) -> tuple[float | N
     mean_y = sum(ys) / n
     sxx = sum((x - mean_x) ** 2 for x in xs)
     syy = sum((y - mean_y) ** 2 for y in ys)
-    sxy = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys))
+    sxy = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys, strict=True))
     if sxx <= 0 or syy <= 0:
         return None, None
     return sxy / math.sqrt(sxx * syy), sxy / sxx
@@ -150,12 +151,17 @@ def summarize(
 
     successes = [r for r in records if r.succeeded]
 
-    # Attempts: one per try. A request with retry_count=2 made 3 attempts, of
-    # which 2 failed — regardless of whether the third one worked.
-    summary.total_attempts = sum(max(r.attempts, r.retry_count + 1) for r in records)
-    summary.failed_attempts = sum(r.retry_count for r in records) + sum(
-        1 for r in records if r.outcome == "error"
-    )
+    # `attempts` is the number of tries; `retry_status_codes` has one entry per
+    # *failed* try, including the final one when the request gave up. So both
+    # are already exact and neither needs a +1 fudge.
+    #
+    # An earlier version computed `max(attempts, retry_count + 1)` and separately
+    # added 1 per errored request, then counted `status_code` on top of the
+    # per-attempt codes. That over-counted attempts, failures, and 429s by one
+    # each per errored request — inflating the offered-attempt error rate, which
+    # is the metric this whole module exists to report correctly.
+    summary.total_attempts = sum(r.attempts for r in records)
+    summary.failed_attempts = sum(len(r.retry_status_codes) for r in records)
     summary.offered_attempt_error_rate = summary.failed_attempts / summary.total_attempts
     summary.delivered_failure_rate = 1 - len(successes) / summary.requests
 
@@ -163,8 +169,6 @@ def summarize(
     for record in records:
         for code in record.retry_status_codes:
             codes[str(code)] = codes.get(str(code), 0) + 1
-        if record.outcome == "error" and record.status_code is not None:
-            codes[str(record.status_code)] = codes.get(str(record.status_code), 0) + 1
     summary.retry_status_codes = dict(sorted(codes.items()))
     summary.throttled_attempts = codes.get("429", 0)
     summary.throttle_rate = summary.throttled_attempts / summary.total_attempts
@@ -187,12 +191,8 @@ def summarize(
     summary.attempted_rps = summary.requests / summary.wall_clock_s
 
     summary.latency = _percentiles([r.latency_s for r in successes])
-    summary.latency_clean = _percentiles(
-        [r.latency_s for r in successes if r.retry_count == 0]
-    )
-    summary.latency_retried = _percentiles(
-        [r.latency_s for r in successes if r.retry_count > 0]
-    )
+    summary.latency_clean = _percentiles([r.latency_s for r in successes if r.retry_count == 0])
+    summary.latency_retried = _percentiles([r.latency_s for r in successes if r.retry_count > 0])
     ttfts = [r.ttft_s for r in successes if r.ttft_s is not None]
     if ttfts:
         summary.ttft = _percentiles(ttfts)
@@ -220,7 +220,7 @@ def summarize(
 
     # Only clean successes: retried requests carry backoff sleep in their
     # latency, which would masquerade as thinking cost.
-    thinking_pop = [r for r in successes if r.retry_count == 0 and r.reasoning_tokens >= 0]
+    thinking_pop = [r for r in successes if r.retry_count == 0 and r.reasoning_tokens > 0]
     if len(thinking_pop) >= 3:
         corr, slope = _corr_and_slope(
             [float(r.reasoning_tokens) for r in thinking_pop],
@@ -304,16 +304,17 @@ def summarize_file(source: Any) -> Summary:
 
     lags = [s.get("event_loop_lag_s", 0.0) for s in samples]
     if lags and max(lags) > 0.25:
-        warnings.append(
-            f"event loop lag peaked at {max(lags) * 1000:.0f}ms during this run"
-        )
+        warnings.append(f"event loop lag peaked at {max(lags) * 1000:.0f}ms during this run")
     return summarize(records, meta=meta, health_warnings=warnings)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Summarize one or more bench run files.")
     parser.add_argument(
-        "paths", nargs="*", type=Path, default=[Path("bench/results")],
+        "paths",
+        nargs="*",
+        type=Path,
+        default=[Path("bench/results")],
         help="run files, an archive, or a directory (default: bench/results)",
     )
     parser.add_argument("--json", action="store_true", help="emit JSON instead of markdown")

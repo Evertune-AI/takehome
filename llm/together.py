@@ -60,6 +60,18 @@ class Together(LLM):
         return self._model
 
     async def complete(self, request: CompletionRequest) -> Completion:
+        # Fail loudly on capabilities this provider does not have. Silently
+        # dropping them would let a streaming experiment compare a streamed
+        # Gemini against a non-streamed Together and report the difference as a
+        # provider characteristic.
+        if request.stream:
+            raise TerminalError("Together provider does not implement streaming")
+        if request.reasoning_tokens:
+            raise TerminalError(
+                "Together provider has no reasoning-budget control; "
+                f"got reasoning_tokens={request.reasoning_tokens}"
+            )
+
         started = time.perf_counter()
 
         messages = []
@@ -82,14 +94,19 @@ class Together(LLM):
                     max_tokens=request.max_output_tokens,
                     logprobs=1,
                 )
-            except Exception as exc:  # noqa: BLE001 - re-raised as our taxonomy
-                raise _classify(exc) from exc
+            except Exception as exc:
+                _reraise(exc)
 
         async with self._limiter.slot():
-            response, attempts = await with_retries(
+            response, outcome = await with_retries(
                 attempt,
                 self._retry_policy,
-                on_retryable=lambda _exc: self._limiter.on_throttle(),
+                # 429 only: transport failures are frequently client-side under
+                # load, and treating them as backend congestion makes the
+                # limiter throttle itself in response to its own exhaustion.
+                on_retryable=lambda exc: (
+                    self._limiter.on_throttle() if exc.status_code == 429 else None
+                ),
                 on_success=self._limiter.on_success,
             )
 
@@ -102,9 +119,7 @@ class Together(LLM):
         prompt_tokens = getattr(usage, "prompt_tokens", None) or 0
         completion_tokens = getattr(usage, "completion_tokens", None) or 0
 
-        finish_reason = _FINISH_REASON_MAP.get(
-            (raw_reason or "").lower(), FinishReason.OTHER
-        )
+        finish_reason = _FINISH_REASON_MAP.get((raw_reason or "").lower(), FinishReason.OTHER)
         if finish_reason is FinishReason.STOP and not answer:
             finish_reason = FinishReason.OTHER
 
@@ -119,8 +134,10 @@ class Together(LLM):
             finish_reason=finish_reason,
             model=getattr(response, "model", None) or (self._model or "unknown"),
             latency_s=time.perf_counter() - started,
-            attempts=attempts,
+            attempts=outcome.attempts,
             raw_finish_reason=raw_reason,
+            retry_status_codes=tuple(outcome.status_codes),
+            backoff_s=outcome.backoff_s,
         )
 
     async def aclose(self) -> None:
@@ -145,3 +162,11 @@ def _classify(exc: Exception) -> Exception:
             return RetryableError(f"{status} {exc}", status_code=status)
         return TerminalError(f"{status} {exc}", status_code=status)
     return exc
+
+
+def _reraise(exc: Exception) -> None:
+    """Raise the classified form of `exc`, without making it its own cause."""
+    mapped = _classify(exc)
+    if mapped is exc:
+        raise exc
+    raise mapped from exc

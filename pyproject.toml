@@ -1,0 +1,43 @@
+[project]
+name = "evertune-takehome"
+version = "0.1.0"
+description = "Gemini 2.5 Flash on Vertex AI, with a load-testing harness"
+requires-python = ">=3.11"
+
+# Dependencies are declared in requirements.txt rather than here, deliberately.
+# The original repo used requirements.txt and a reviewer should be able to run
+# `pip install -r requirements.txt` without first installing a package manager
+# they did not choose. This file exists for tool configuration.
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+exclude = ["venv", "bench/results"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle
+    "F",    # pyflakes
+    "I",    # import sorting
+    "UP",   # pyupgrade
+    "B",    # bugbear
+    "ASYNC",# async correctness — the part of this codebase most likely to be wrong
+    "RUF",
+]
+ignore = [
+    "E501",  # line length is enforced by the formatter, not the linter
+    "B008",  # function call in default arg: not a pattern used here
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests reach into provider privates deliberately, to assert on the exact
+# arguments handed to the vendor SDK.
+"tests/*" = ["SLF001"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+markers = [
+    "live: hits the real Vertex API and costs money. Skipped unless RUN_LIVE_TESTS=1.",
+]
+filterwarnings = ["ignore::DeprecationWarning"]

@@ -65,9 +65,7 @@ def cost_of(model: str, usage: Usage) -> float:
     return pricing_for(model).cost(usage)
 
 
-def estimate_cost(
-    model: str, n_requests: int, input_tokens: int, output_tokens: int
-) -> float:
+def estimate_cost(model: str, n_requests: int, input_tokens: int, output_tokens: int) -> float:
     """Pre-flight estimate, used to gate spend before a run starts."""
     return pricing_for(model).cost(
         Usage(
