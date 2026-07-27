@@ -38,6 +38,23 @@ second-order.
 
 ---
 
+## 0. What was built
+
+| Path | What it is |
+| --- | --- |
+| [`llm/gemini.py`](llm/gemini.py) | The provider. Async, on `google-genai` 2.14.0, against Vertex `us-central1`. |
+| [`llm/types.py`](llm/types.py) | `Usage`, `Completion`, `CompletionRequest` — vendor-neutral. |
+| [`llm/errors.py`](llm/errors.py) | Retryable / terminal / content-blocked taxonomy. |
+| [`llm/retry.py`](llm/retry.py) | Backoff policy, and the per-request retry history the load test needs. |
+| [`llm/concurrency.py`](llm/concurrency.py) | `StaticLimiter` (shipped) and `AdaptiveLimiter` (benchmarked, lost). |
+| [`llm/together.py`](llm/together.py) | The existing provider, migrated. Mocked tests only — no API key was available. |
+| [`bench/`](bench/) | Load harness: workloads, closed- and open-loop drivers, client probe, analysis, charts. |
+| [`bench/results/runs.zip`](bench/results/) | All 38 runs, 15,826 request records. Every number here comes from it. |
+
+103 tests (96 offline, 7 opt-in live). CI runs the suite on Python 3.11–3.14.
+
+---
+
 ## 1. Behavior under load
 
 ### Sustained: the number I would actually plan against
@@ -92,6 +109,30 @@ Three honest qualifications on the headline:
 
 **What I would say to an SRE: plan for ~1,000/min sustained per client, which is
 measured; treat 3,000/min as a burst that has not been validated for duration.**
+
+### Headroom: what I found, and what I could not find
+
+The brief asks for headroom "or lack thereof". Directly:
+
+| Question | Answer |
+| --- | --- |
+| Proven sustained headroom | **~1,030 answers/min per client**, 10 minutes, zero errors |
+| Proven burst headroom | 3,074/min, but only for 15 seconds |
+| Throttling encountered | **3 × 429 in 15,826 requests (0.019%)**, all at c≤8, none above |
+| Where the ceiling is | **Not found.** Goodput was still climbing at c=64 |
+| What was actually binding | **My own limiter**, not Vertex — and not the client either (event-loop lag ≤19ms, 27 of 1,048,576 fds) |
+
+So the honest shape of the answer is: **I never reached a limit belonging to the
+service.** At every level tested, the binding constraint was the concurrency I
+chose to allow. That is a genuinely comfortable result for the workload
+Evertune would point at this — but it is a statement about a 33-minute window
+on one project, and dynamic shared quota gives no published number to check it
+against. The headroom is real; its durability is unmeasured.
+
+The three 429s are themselves informative: they arrived at concurrency 2 and 8,
+*not* at 32 or 64. Throttling under DSQ did not correlate with my offered load,
+which is what you would expect from a pool allocated against global demand
+rather than a per-project rate limit.
 
 ### These numbers are server-bound, and here is the proof
 
@@ -278,6 +319,51 @@ A **29.7×** increase in input tokens moved p50 by 0.01s. Prefill is effectively
 free in latency terms; only the bill moves. Generous RAG context is cheap — a
 useful thing to know before optimizing the wrong end.
 
+### What surprised me, relative to other LLM APIs
+
+Five things behave differently here than the OpenAI- and Anthropic-shaped APIs I
+have worked with. The first two are measured in this dataset; the rest are
+API-surface differences, cross-referenced in [PROVIDERS.md](PROVIDERS.md).
+
+**1. There is no published rate limit, and no rate-limit headers.** Every other
+major vendor publishes a per-key limit and returns your remaining budget in
+response headers, so you can see how close to the edge you are and pace
+yourself. Dynamic shared quota gives you neither. You cannot know your capacity
+except by measuring it, and the measurement expires — which is why this document
+timestamps its throughput numbers instead of quoting them as properties.
+
+**2. The 429s carried no `Retry-After`.** On all three throttled attempts the
+backoff fell through to my own jittered ladder (sub-100ms), meaning no usable
+server hint was present. Both OpenAI and Anthropic return `retry-after` on
+throttling. n=3 is a thin sample and I would not generalize it hard, but the
+retry policy here cannot assume server guidance the way it could elsewhere.
+
+**3. Reasoning tokens are drawn from the output cap.** On OpenAI, reasoning
+tokens and `max_completion_tokens` are separate budgets, so raising the
+reasoning effort cannot starve your answer. On Vertex — and on Anthropic — they
+share one allowance, which is how `thinking_budget=2048` against a 512 cap
+destroys 98% of responses. Coming from an API where these are independent, this
+is the single most expensive assumption to carry over unchanged.
+
+**4. The expensive setting is the default.** Passing no `thinking_config` gets
+you dynamic thinking, which spent 88.7% of output tokens on reasoning. Most APIs
+default to their cheap path and make you opt in to the expensive one. Here the
+default costs ~10× per answer and ~8× the latency, silently.
+
+**5. `usage_metadata.traffic_type` is better than anything I have seen
+elsewhere.** Vertex tells you *per response* which capacity pool served it —
+`ON_DEMAND`, `ON_DEMAND_PRIORITY`, `ON_DEMAND_FLEX`, or
+`PROVISIONED_THROUGHPUT`. That turned "are we on shared quota?" from an
+assumption into a measurement (all 15,826 requests: `ON_DEMAND`), and it is how
+you would verify Provisioned Throughput is actually serving you after paying for
+it. No other vendor I have used exposes this, and it is the feature I would most
+want copied.
+
+One non-surprise worth stating, because it cuts against the reputation: **safety
+blocking was a non-event.** Zero blocks in 15,826 brand-analysis requests. The
+HTTP-200-with-no-answer shape is real and the code handles it, but on this
+workload it never fired.
+
 ### Operational details
 
 - **`vertexai=True` is now legacy.** In `google-genai` 2.14.0 it is documented
@@ -304,6 +390,40 @@ useful thing to know before optimizing the wrong end.
 ---
 
 ## 3. Decisions and tradeoffs
+
+### Where Gemini did not fit the existing pattern
+
+The brief said to deviate where the model does not fit the existing providers,
+and say why. Four places, in order of how much they mattered:
+
+**1. The system prompt is not a message.** [`llm/together.py`](llm/together.py)
+passes it as a chat turn with `role="system"`. Vertex has a dedicated
+`system_instruction` field on the generation config, and folding the system
+prompt into `contents` instead measurably changes behavior. This is a genuine
+API-shape difference rather than a stylistic one, and it is pinned by a test
+asserting the prompt never appears in `contents`.
+
+**2. Thinking is a first-class request parameter, defaulted off.** There is no
+analogue in the Together provider because that model has no reasoning budget.
+Left alone, 2.5 Flash spends an unbounded, per-request-variable number of
+tokens before emitting a visible character — and it bills them at the output
+rate. Making it a parameter rather than a constant is what let the cost be
+measured (§2) instead of assumed.
+
+**3. Empty responses are a return value, not an exception.** Vertex returns
+HTTP 200 with no usable text in routine cases. The original `SimpleResponse`
+declares `answer: str`, so those cases had nowhere to go. `complete()` returns
+`Completion(answer=None, finish_reason=...)`; a safety block is a model outcome,
+not a transport failure, and raising would both conflate it with network errors
+and make it invisible to a harness that must count it.
+
+**4. The SDK's own retries are explicitly disabled.** `google-genai` ships a
+retry facility that is off when `retry_options is None` — but a bare
+`HttpRetryOptions()`, easy to pass while setting a timeout, silently enables 5
+attempts across 408/429/5xx. That would absorb throttling below the
+instrumentation and make this entire load test report a near-zero error rate
+while the backend shed load. Retries live in [`llm/retry.py`](llm/retry.py)
+where attempts are counted and returned.
 
 ### Reshaping the interface
 
