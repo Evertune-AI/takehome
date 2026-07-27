@@ -10,6 +10,14 @@ __pycache__/
 .secrets
 .env
 
+# Load-test output. The raw per-request records are the evidence behind every
+# number in FINDINGS.md, so they are committed -- but as one archive rather
+# than 38 loose files. All runs (15,826 requests, 10MB raw) fit in a 539KB zip.
+# Fresh runs land here loose; `python -m bench.archive pack bench/results`
+# folds them in.
+bench/results/*.jsonl
+bench/results/*.jsonl.gz
+
 # IDEA
 .idea/
 

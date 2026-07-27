@@ -20,6 +20,7 @@ lie:
 
 from __future__ import annotations
 
+import gzip
 import json
 import os
 from dataclasses import asdict, dataclass, field
@@ -126,14 +127,33 @@ class RunWriter:
         self.close()
 
 
-def read_run(path: str | os.PathLike[str]) -> tuple[dict[str, Any], list[RequestRecord], list[dict[str, Any]]]:
-    """Load a run file back into ``(meta, records, samples)``."""
+def _read_text(source: Any) -> str:
+    """Read a run, transparently handling gzip and archive members.
+
+    Accepts a path or anything with ``read_text()`` — see ``bench.archive`` for
+    why runs may live inside a zip rather than as loose files.
+    """
+    if hasattr(source, "read_text") and not isinstance(source, Path):
+        return source.read_text()
+
+    path = Path(source)
+    if path.suffix == ".gz":
+        with gzip.open(path, "rt", encoding="utf-8") as fh:
+            return fh.read()
+    return path.read_text(encoding="utf-8")
+
+
+def read_run(source: Any) -> tuple[dict[str, Any], list[RequestRecord], list[dict[str, Any]]]:
+    """Load a run back into ``(meta, records, samples)``.
+
+    ``source`` may be a path, a gzipped path, or a ``bench.archive.RunRef``.
+    """
     meta: dict[str, Any] = {}
     records: list[RequestRecord] = []
     samples: list[dict[str, Any]] = []
 
     known = {f for f in RequestRecord.__dataclass_fields__}
-    for line in Path(path).read_text(encoding="utf-8").splitlines():
+    for line in _read_text(source).splitlines():
         if not line.strip():
             continue
         payload = json.loads(line)

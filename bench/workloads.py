@@ -147,6 +147,23 @@ TIGHT_BUDGET = Workload(
     approx_output_tokens=64,
 )
 
+ROOMY = Workload(
+    name="roomy",
+    description=(
+        "The `short` questions with a deliberately generous output cap. Exists "
+        "because `max_output_tokens` is a combined budget for thinking *and* "
+        "visible output: measuring the cost of thinking against a 512-token cap "
+        "measures the collision between the two parameters, not thinking itself. "
+        "At 4096 the cap is far above any budget under test, so the thinking "
+        "latency and cost curves are isolated."
+    ),
+    system_prompt=SYSTEM_PROMPT,
+    prompts=_build_prompts(seed=1, count=64, padding_paragraphs=0),
+    max_output_tokens=4096,
+    approx_input_tokens=60,
+    approx_output_tokens=200,
+)
+
 WORKLOADS: dict[str, Workload] = {
-    w.name: w for w in (SHORT, LONG_INPUT, LONG_OUTPUT, TIGHT_BUDGET)
+    w.name: w for w in (SHORT, LONG_INPUT, LONG_OUTPUT, TIGHT_BUDGET, ROOMY)
 }

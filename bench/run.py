@@ -46,9 +46,16 @@ class RunSpec:
     limiter: str = "static"
     max_attempts: int = 4
     est_requests: int = 0
-    """Used only for the pre-flight cost estimate. Duration-bounded runs cannot
-    know their own request count in advance, so this is the planner's guess and
-    is labelled as such."""
+    """Used only for the pre-flight cost estimate.
+
+    ⚠️ For duration-bounded runs this is a guess at throughput, and it is a bad
+    one: the first soak estimated 1,200 requests and issued 10,301, overshooting
+    its cost estimate by 4x. Prefer `n_requests` when the budget matters."""
+    warm_client: bool = False
+    """Share one HTTP client (and therefore one connection pool) across every
+    run in the experiment, after an explicit warm-up. Without this, each run
+    builds a cold pool, and short runs measure connection establishment mixed
+    into their latency tail."""
     notes: str = ""
 
     def build_limiter(self) -> Limiter:
@@ -159,6 +166,55 @@ def _limiter() -> list[RunSpec]:
     ]
 
 
+def _sweep_warm() -> list[RunSpec]:
+    """The sweep, with the confounds removed.
+
+    The first sweep gave every level a fresh client and as few as 12 requests,
+    and its tail (2.4% of requests over 5s, p99 6-11s) could not be attributed:
+    fresh-pool effects, small samples, and time-of-run were all varying at once.
+    A 10-minute soak on a warm client saw 0 of 10,301 requests exceed 5s.
+
+    This shares one connection pool across every level after an explicit warm-up
+    and floors the sample size at 100, so the low-concurrency p95s mean
+    something and the only variable left is concurrency.
+    """
+    return [
+        RunSpec(
+            label=f"warmsweep-c{c}",
+            concurrency=c,
+            n_requests=max(100, c * 12),
+            est_requests=max(100, c * 12),
+            warm_client=True,
+            notes="shared warm pool; >=100 samples per level",
+        )
+        for c in (1, 2, 4, 8, 16, 32, 64)
+    ]
+
+
+def _thinking_isolated() -> list[RunSpec]:
+    """Thinking cost with the output cap out of the way.
+
+    The first ablation ran against a 512-token cap while sweeping the budget up
+    to 2048. Because `max_output_tokens` covers thinking *and* visible output,
+    that measured the two parameters colliding — 98% truncation at budget 2048 —
+    rather than what thinking costs. Here the cap is 4096, far above every
+    budget under test.
+    """
+    return [
+        RunSpec(
+            label=f"think2-{'dynamic' if budget == -1 else budget}",
+            workload="roomy",
+            concurrency=8,
+            n_requests=60,
+            est_requests=60,
+            reasoning_tokens=budget,
+            warm_client=True,
+            notes="thinking isolated from the output cap",
+        )
+        for budget in (0, 512, 2048, -1)
+    ]
+
+
 def _smoke() -> list[RunSpec]:
     return [
         RunSpec(
@@ -174,8 +230,10 @@ def _smoke() -> list[RunSpec]:
 EXPERIMENTS: dict[str, Callable[[], list[RunSpec]]] = {
     "smoke": _smoke,
     "sweep": _sweep,
+    "warmsweep": _sweep_warm,
     "openloop": _openloop,
     "thinking": _thinking,
+    "thinking2": _thinking_isolated,
     "soak": _soak,
     "payload": _payload,
     "streaming": _streaming,
@@ -240,7 +298,13 @@ def render_plan(plan: Plan) -> str:
     return "\n".join(lines)
 
 
-def _make_provider(spec: RunSpec, model: str, project: str | None, location: str | None) -> Gemini:
+def _make_provider(
+    spec: RunSpec,
+    model: str,
+    project: str | None,
+    location: str | None,
+    shared_client: Any | None = None,
+) -> Gemini:
     return Gemini(
         project=project,
         location=location,
@@ -248,13 +312,53 @@ def _make_provider(spec: RunSpec, model: str, project: str | None, location: str
         limiter=spec.build_limiter(),
         retry_policy=RetryPolicy(max_attempts=spec.max_attempts),
         thinking_budget=spec.reasoning_tokens,
+        client=shared_client,
+    )
+
+
+def _build_shared_client(project: str, location: str | None) -> Any:
+    from google import genai
+    from google.genai import types as genai_types
+
+    return genai.Client(
+        enterprise=True,
+        project=project,
+        location=location or "us-central1",
+        http_options=genai_types.HttpOptions(
+            timeout=int(DEFAULT_TIMEOUT_MS), retry_options=None
+        ),
+    )
+
+
+DEFAULT_TIMEOUT_MS = 120_000
+
+
+async def _warm_up(
+    *, model: str, project: str | None, location: str | None, client: Any, concurrency: int
+) -> None:
+    """Open the connection pool before anything is measured.
+
+    Results are discarded. Without this the first measured level pays TLS
+    handshakes that land in its latency tail and get read as service behaviour.
+    """
+    spec = RunSpec(label="warmup", concurrency=concurrency, n_requests=concurrency * 2)
+    provider = _make_provider(spec, model, project, location, shared_client=client)
+    config = RunConfig(workload=WORKLOADS["short"], reasoning_tokens=0, label="warmup")
+    await run_closed_loop(
+        provider, config, concurrency=concurrency, n_requests=concurrency * 2
     )
 
 
 async def _run_spec(
-    spec: RunSpec, *, model: str, project: str | None, location: str | None, out_dir: Path
+    spec: RunSpec,
+    *,
+    model: str,
+    project: str | None,
+    location: str | None,
+    out_dir: Path,
+    shared_client: Any | None = None,
 ) -> RunResult:
-    provider = _make_provider(spec, model, project, location)
+    provider = _make_provider(spec, model, project, location, shared_client=shared_client)
     config = RunConfig(
         workload=WORKLOADS[spec.workload],
         reasoning_tokens=spec.reasoning_tokens,
@@ -266,6 +370,7 @@ async def _run_spec(
     path = out_dir / f"{spec.label}-{stamp}.jsonl"
     meta: dict[str, Any] = {
         "label": spec.label,
+        "mode": "open_loop" if spec.mode == "open" else "closed_loop",
         "model": model,
         "location": location,
         "workload": spec.workload,
@@ -293,7 +398,10 @@ async def _run_spec(
                     writer=writer,
                 )
     finally:
-        await provider.aclose()
+        # A shared client outlives this run; closing it here would leave every
+        # later run in the experiment with a dead connection pool.
+        if shared_client is None:
+            await provider.aclose()
 
     result.meta["path"] = str(path)
     result.meta["label"] = spec.label
@@ -317,19 +425,38 @@ async def run_experiment(
             raise SystemExit(f"no run labelled {only!r} in experiment {experiment!r}")
 
     out_dir.mkdir(parents=True, exist_ok=True)
+
+    shared_client = None
+    if any(s.warm_client for s in specs) and project:
+        peak = max((s.concurrency or 8) for s in specs)
+        shared_client = _build_shared_client(project, location)
+        print(f"warming shared connection pool to concurrency {peak}...")
+        await _warm_up(
+            model=model, project=project, location=location,
+            client=shared_client, concurrency=peak,
+        )
+
     results = []
-    for spec in specs:
-        print(f"\n▶ {spec.label} — {spec.notes}")
-        result = await _run_spec(
-            spec, model=model, project=project, location=location, out_dir=out_dir
-        )
-        summary = summarize(
-            result.records,
-            meta={**result.meta, "run_id": result.run_id},
-            health_warnings=result.health_warnings,
-        )
-        print(render_markdown(summary))
-        results.append(result)
+    try:
+        for spec in specs:
+            print(f"\n▶ {spec.label} — {spec.notes}")
+            result = await _run_spec(
+                spec, model=model, project=project, location=location,
+                out_dir=out_dir,
+                shared_client=shared_client if spec.warm_client else None,
+            )
+            summary = summarize(
+                result.records,
+                meta={**result.meta, "run_id": result.run_id},
+                health_warnings=result.health_warnings,
+            )
+            print(render_markdown(summary))
+            results.append(result)
+    finally:
+        if shared_client is not None:
+            close = getattr(getattr(shared_client, "aio", None), "close", None)
+            if close is not None:
+                await close()
     return results
 
 

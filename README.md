@@ -53,7 +53,7 @@ cp .env.example .env   # then export GOOGLE_CLOUD_PROJECT / GOOGLE_CLOUD_LOCATIO
 | `llm/gemini.py` | Gemini 2.5 Flash on Vertex |
 | `llm/together.py` | Existing provider, migrated (mocked tests only — no key available) |
 | `bench/` | Load harness: workloads, drivers, client probe, analysis, charts |
-| `bench/results/` | Raw run data. Every number in the write-up comes from here. |
+| `bench/results/` | `runs.zip` (all 38 runs, 15,826 requests) plus charts. Every number in the write-up comes from here. |
 
 ## Tests
 
@@ -83,5 +83,13 @@ Experiments: `smoke`, `sweep`, `openloop`, `thinking`, `soak`, `payload`,
 ## Regenerating the write-up's numbers
 
 ```bash
-./venv/bin/python -m bench.analyze bench/results/*.jsonl --charts bench/results
+./venv/bin/python -m bench.analyze bench/results --charts bench/results
+```
+
+Runs are stored as a single `bench/results/runs.zip` and read straight out of
+it — 15,826 per-request records in 539KB, versus 10MB loose. A fresh run writes
+a loose `.jsonl`; fold it in with:
+
+```bash
+./venv/bin/python -m bench.archive pack bench/results
 ```

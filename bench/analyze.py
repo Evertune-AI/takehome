@@ -297,8 +297,9 @@ def render_markdown(summary: Summary) -> str:
     return "\n".join(lines)
 
 
-def summarize_file(path: str | Path) -> Summary:
-    meta, records, samples = read_run(path)
+def summarize_file(source: Any) -> Summary:
+    """Summarize one run, given a path or a ``bench.archive.RunRef``."""
+    meta, records, samples = read_run(source)
     warnings = list(meta.get("health_warnings", []))
 
     lags = [s.get("event_loop_lag_s", 0.0) for s in samples]
@@ -311,12 +312,22 @@ def summarize_file(path: str | Path) -> Summary:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Summarize one or more bench run files.")
-    parser.add_argument("paths", nargs="+", type=Path)
+    parser.add_argument(
+        "paths", nargs="*", type=Path, default=[Path("bench/results")],
+        help="run files, an archive, or a directory (default: bench/results)",
+    )
     parser.add_argument("--json", action="store_true", help="emit JSON instead of markdown")
     parser.add_argument("--charts", type=Path, default=None, help="directory for PNG charts")
     args = parser.parse_args(argv)
 
-    summaries = [summarize_file(p) for p in args.paths]
+    from bench.archive import discover
+
+    refs = discover(*(args.paths or [Path("bench/results")]))
+    if not refs:
+        print("no runs found")
+        return 1
+
+    summaries = [summarize_file(r) for r in refs]
 
     if args.json:
         print(json.dumps([s.as_dict() for s in summaries], indent=2, default=str))
@@ -328,7 +339,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.charts:
         from bench.charts import render_all
 
-        written = render_all(args.paths, args.charts)
+        written = render_all(refs, args.charts)
         for path in written:
             print(f"wrote {path}")
     return 0

@@ -120,15 +120,46 @@ async def test_tight_budget_with_thinking_yields_no_text(provider):
 
 @pytest.mark.live
 async def test_streaming_reports_ttft(provider):
+    """TTFT is measured from the first chunk carrying *visible* text.
+
+    The generous token cap and the terse system instruction are both load
+    bearing: without them 2.5 Flash writes a preamble and an explanation for a
+    five-item list, blows past a small cap, and the run ends in MAX_TOKENS —
+    which is a real behaviour worth knowing but not what this test is for.
+    """
     completion = await provider.complete(
         CompletionRequest(
             question="List five outdoor jacket brands.",
+            system_prompt="Reply with only a bare numbered list. No preamble, no explanation.",
             temperature=0.0,
-            max_output_tokens=256,
+            max_output_tokens=1024,
+            stream=True,
+        )
+    )
+
+    assert completion.ok, f"finish_reason={completion.raw_finish_reason}"
+    assert completion.ttft_s is not None
+    assert completion.ttft_s <= completion.latency_s
+
+
+@pytest.mark.live
+async def test_streaming_reassembles_text_across_chunks(provider):
+    """The merged response must carry the whole answer, not just the last chunk.
+
+    Vertex puts usage metadata and the finish reason on the final chunk while
+    text arrives spread across all of them, so a naive "return the last chunk"
+    fold loses the answer and keeps the accounting.
+    """
+    completion = await provider.complete(
+        CompletionRequest(
+            question="Count from 1 to 20, comma separated.",
+            system_prompt="Reply with only the requested content.",
+            temperature=0.0,
+            max_output_tokens=1024,
             stream=True,
         )
     )
 
     assert completion.ok
-    assert completion.ttft_s is not None
-    assert completion.ttft_s <= completion.latency_s
+    assert "20" in (completion.answer or ""), "the tail of the stream was dropped"
+    assert completion.usage.output_tokens > 0, "the accounting from the final chunk was dropped"
