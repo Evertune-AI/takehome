@@ -281,11 +281,13 @@ def limiter_chart(paths: Sequence[Path], out: Path) -> Path | None:
 
 
 def open_loop_chart(paths: Sequence[Path], out: Path) -> Path | None:
-    """Queue delay over time — the coordinated-omission detector.
+    """Open-loop backlog over time: arrival delay *and* limiter wait.
 
-    A flat line near zero means the client kept up and the latency numbers are
-    trustworthy. A rising line means arrivals are backing up, and every latency
-    percentile from that run understates what a user would have experienced.
+    Both series are needed, and plotting only the first is misleading.
+    `queue_delay_s` is stamped before the request blocks on the limiter, so under
+    saturation it stays near zero while work genuinely backs up — a chart of it
+    alone shows a reassuring flat line at exactly the moment the system is in
+    trouble. `admission_wait_s` is the series that moves.
     """
     fig, ax = plt.subplots(figsize=(9, 4.6))
     plotted = False
@@ -295,21 +297,32 @@ def open_loop_chart(paths: Sequence[Path], out: Path) -> Path | None:
         if len(points) < 5:
             continue
         t0 = min(t for t, _ in points)
+        label = meta.get("label", getattr(path, "label", None) or Path(str(path)).stem)
         ax.plot(
             [t - t0 for t, _ in points],
             [d for _, d in points],
             ".",
             ms=3,
             alpha=0.6,
-            label=meta.get("label", getattr(path, "label", None) or Path(str(path)).stem),
+            label=f"{label}: arrival delay",
         )
+        waits = [(r.started_at, r.admission_wait_s) for r in records if r.admission_wait_s]
+        if waits:
+            ax.plot(
+                [t - t0 for t, _ in waits],
+                [w for _, w in waits],
+                "x",
+                ms=4,
+                alpha=0.7,
+                label=f"{label}: limiter wait",
+            )
         plotted = True
     if not plotted:
         return None
 
-    ax.set_title("Arrival queue delay (open loop)")
+    ax.set_title("Open-loop backlog: arrival delay and limiter wait")
     ax.set_xlabel("seconds into run")
-    ax.set_ylabel("start delay vs schedule (s)")
+    ax.set_ylabel("seconds")
     ax.legend(fontsize=8)
     ax.grid(alpha=0.3)
     return _finish(fig, out)

@@ -125,10 +125,18 @@ def test_percentile_at_n100_is_the_second_largest():
 def test_pricing_has_the_absolute_rates_the_write_up_quotes():
     """Nothing else pins an absolute price, so every `$` figure was unprotected."""
     flash = PRICING["gemini-2.5-flash"]
-    assert flash.input_per_mtok == 0.15
-    assert flash.output_per_mtok == 1.25
-    assert flash.cost(Usage(input_tokens=1_000_000)) == pytest.approx(0.15)
-    assert flash.cost(Usage(output_tokens=1_000_000)) == pytest.approx(1.25)
+    # ON-DEMAND, not Batch. $0.15/$1.25 are the Batch rates — exactly half — and
+    # using them for `generate_content` traffic understated every figure 2x.
+    assert flash.input_per_mtok == 0.30
+    assert flash.output_per_mtok == 2.50
+    assert flash.cost(Usage(input_tokens=1_000_000)) == pytest.approx(0.30)
+    assert flash.cost(Usage(output_tokens=1_000_000)) == pytest.approx(2.50)
+
+    from bench.pricing import cost_of
+
+    assert cost_of("gemini-2.5-flash", Usage(output_tokens=1_000_000), batch=True) == pytest.approx(
+        1.25
+    ), "the batch rate card must still be reachable, just not the default"
 
 
 def test_pricing_lookup_is_not_a_constant_function():

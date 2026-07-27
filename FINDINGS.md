@@ -1,7 +1,7 @@
 # Gemini 2.5 Flash on Vertex AI — integration and load findings
 
-**15,826 recorded requests across 38 runs, ~$2.30 of spend, us-central1, in a
-single 33-minute window.** (Plus ~144 connection warm-up requests, ≈$0.02, which
+**15,826 recorded requests across 38 runs, ~$4.61 of spend, us-central1, in a
+single 33-minute window.** (Plus ~144 connection warm-up requests, ≈$0.04, which
 were issued and paid for but discarded rather than recorded — the harness now
 counts them; these runs predate that fix, so the totals here are a marginal
 underestimate.) Every number below is recomputed from the run data in
@@ -220,10 +220,10 @@ interfere, n=60 each, **100% success in every arm**.
 
 | `thinking_budget` | p50 | Goodput | Reasoning share | Cost / answer |
 | --- | ---: | ---: | ---: | ---: |
-| **0** | **0.86s** | 454/min | 0% | **$0.000123** |
-| 512 | 3.62s | 121/min | 74.8% | $0.000657 |
-| 2048 | 7.60s | 57/min | 89.3% | $0.001489 |
-| −1 (dynamic) | 6.89s | 64/min | 88.7% | $0.001290 |
+| **0** | **0.86s** | 454/min | 0% | **$0.000246** |
+| 512 | 3.62s | 121/min | 74.8% | $0.001328 |
+| 2048 | 7.60s | 57/min | 89.3% | $0.002974 |
+| −1 (dynamic) | 6.89s | 64/min | 88.7% | $0.002580 |
 
 **Thinking off is 8.03× faster and 10.48× cheaper per answer.** I previously
 wrote "11× cheaper" — that was a ratio of two already-rounded display values.
@@ -536,8 +536,21 @@ it because the corrections are more informative than a clean narrative.
 - *"No coordinated omission."* Tested at 15% of capacity with a metric that
   could not see admission queueing.
 
+- *Every dollar figure was half what it should have been.* The rate card used
+  $0.15/$1.25 per million tokens for Flash — those are the **Batch API** rates,
+  exactly 50% of the $0.30/$2.50 charged for the `generate_content` calls this
+  integration actually makes. My own instrumentation had the answer all along:
+  all 15,826 records report `traffic_type = ON_DEMAND`. Total spend was $4.61,
+  not $2.30. Every *ratio* in this document is unaffected, because the same
+  wrong rate applied to both sides of each comparison — which is also why
+  nothing internally inconsistent ever surfaced.
+
 **Bugs the review found in the code, since fixed:**
 
+- Cost was frozen into each record at run time, so correcting the rate card
+  would not have fixed the archive. Analysis now derives cost from token counts
+  at read time — rates get corrected, token counts are facts — and
+  `record.cost_usd` remains only as an audit trail of what was believed then.
 - `_merge_chunks` silently discarded the entire streamed answer when the final
   chunk carried no parts — a shape Vertex genuinely emits. Latent, because the
   committed runs happened to have text on the last chunk.
@@ -562,7 +575,7 @@ later in the session, so **pool warmth and time-of-session remain confounded.**
 The operational conclusion is unaffected: build one client and keep it.
 
 **My cost gate had a real defect.** The soak estimated 1,200 requests and issued
-10,301, costing $1.27 against $0.31. Duration-bounded runs cannot be priced from
+10,301, costing $2.54 against $0.62. Duration-bounded runs cannot be priced from
 a guessed throughput. Fixed, and the estimate now derives from measured rate.
 
 ---

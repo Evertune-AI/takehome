@@ -6,6 +6,8 @@ regression in the claims, not just in the code.
 
 from __future__ import annotations
 
+import pytest
+
 from bench.analyze import percentile, summarize
 from bench.pricing import cost_of, estimate_cost
 from bench.record import RequestRecord, RunWriter, read_run
@@ -67,18 +69,21 @@ def test_429_and_5xx_are_counted_separately():
 
 
 def test_wasted_spend_counts_money_that_bought_nothing():
+    # Costs are derived from tokens now, not read from the record, so a rate
+    # correction retroactively fixes the archive. One million output tokens at
+    # the on-demand Flash rate is $2.50.
     records = [
-        record(seq=0, outcome="ok", cost_usd=0.001),
-        record(seq=1, outcome="blocked", cost_usd=0.002),
-        record(seq=2, outcome="empty", cost_usd=0.003),
+        record(seq=0, outcome="ok", input_tokens=0, output_tokens=1_000_000),
+        record(seq=1, outcome="blocked", input_tokens=0, output_tokens=1_000_000),
+        record(seq=2, outcome="empty", input_tokens=0, output_tokens=1_000_000),
     ]
     summary = summarize(records)
 
-    assert abs(summary.cost_usd - 0.006) < 1e-9
-    assert abs(summary.wasted_cost_usd - 0.005) < 1e-9
+    assert summary.cost_usd == pytest.approx(7.50)
+    assert summary.wasted_cost_usd == pytest.approx(5.00)
     # Cost per success divides *total* spend by successes: the money burned on
     # blocked and truncated answers is part of what a working answer cost.
-    assert abs(summary.cost_per_success_usd - 0.006) < 1e-9
+    assert summary.cost_per_success_usd == pytest.approx(7.50)
 
 
 def test_clean_and_retried_latencies_are_reported_separately():

@@ -27,7 +27,9 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from bench.pricing import cost_of
 from bench.record import RequestRecord, read_run
+from llm.types import Usage
 
 
 def percentile(values: Sequence[float], q: float) -> float:
@@ -268,9 +270,27 @@ def summarize(
         summary.reasoning_share = summary.reasoning_tokens / summary.output_tokens
     summary.output_tokens_per_s = summary.output_tokens / summary.wall_clock_s
 
-    summary.cost_usd = sum(r.cost_usd for r in records)
-    summary.wasted_cost_usd = sum(r.cost_usd for r in records if not r.succeeded)
-    summary.unpriced_failures = sum(1 for r in records if r.outcome == "error" and not r.cost_usd)
+    # Recompute from tokens rather than trusting the `cost_usd` frozen into each
+    # record at run time. Rates change and get corrected — this repo shipped the
+    # Batch rate card for on-demand traffic, understating every figure 2x — but
+    # token counts are facts. Deriving cost at analysis time makes a rate fix
+    # retroactively correct the whole archive; `record.cost_usd` remains as an
+    # audit trail of what was believed when the run happened.
+    def _cost(record: RequestRecord) -> float:
+        if not (record.input_tokens or record.output_tokens):
+            return 0.0
+        return cost_of(
+            record.model or "gemini-2.5-flash",
+            Usage(
+                input_tokens=record.input_tokens,
+                output_tokens=record.output_tokens,
+                cached_input_tokens=record.cached_input_tokens,
+            ),
+        )
+
+    summary.cost_usd = sum(_cost(r) for r in records)
+    summary.wasted_cost_usd = sum(_cost(r) for r in records if not r.succeeded)
+    summary.unpriced_failures = sum(1 for r in records if r.outcome == "error" and not _cost(r))
     if summary.cost_usd:
         summary.waste_share = summary.wasted_cost_usd / summary.cost_usd
     if successes:
