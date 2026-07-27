@@ -432,3 +432,63 @@ def test_warmup_requests_are_priced_into_the_plan():
     # An experiment with no warm client must not gain a phantom line.
     assert warmup_requests_for(EXPERIMENTS["sweep"]()) == 0
     assert not any("warm-up" in label for label, _, _ in build_plan("sweep").per_spec)
+
+
+async def test_unclassified_final_failure_keeps_its_retry_history():
+    """The third P1: an exception the provider never classified.
+
+    Two 429s followed by, say, a response-parsing KeyError used to escape every
+    LLMError handler and arrive with no history, so the harness recorded one
+    attempt and zero 429s.
+    """
+    import random as _random
+
+    from llm.retry import RetryPolicy, outcome_of, with_retries
+
+    calls = {"n": 0}
+
+    async def fn():
+        calls["n"] += 1
+        if calls["n"] <= 2:
+            raise RetryableError("throttled", status_code=429)
+        raise KeyError("candidates")
+
+    with pytest.raises(KeyError) as excinfo:
+        await with_retries(
+            fn,
+            RetryPolicy(max_attempts=5, base_delay_s=0, max_delay_s=0),
+            rng=_random.Random(0),
+        )
+
+    outcome = outcome_of(excinfo.value)
+    assert outcome.attempts == 3
+    assert outcome.status_codes == [429, 429]
+
+
+async def test_cancellation_keeps_history_and_stays_cancellation():
+    """Attaching history must not swallow or reclassify cancellation."""
+    import asyncio as _asyncio
+
+    from llm.retry import RetryPolicy, outcome_of, with_retries
+
+    calls = {"n": 0}
+
+    async def fn():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RetryableError("throttled", status_code=429)
+        raise _asyncio.CancelledError
+
+    with pytest.raises(_asyncio.CancelledError) as excinfo:
+        await with_retries(fn, RetryPolicy(max_attempts=5, base_delay_s=0, max_delay_s=0))
+
+    assert outcome_of(excinfo.value).status_codes == [429]
+
+
+def test_adaptive_limiter_clamps_its_starting_limit():
+    """The initial value was installed before the bounds were computed."""
+    from llm.concurrency import AdaptiveLimiter
+
+    assert AdaptiveLimiter(limit=100, max_limit=10).limit == 10
+    assert AdaptiveLimiter(limit=1, min_limit=8, max_limit=64).limit == 8
+    assert AdaptiveLimiter(limit=16, min_limit=1, max_limit=64).limit == 16

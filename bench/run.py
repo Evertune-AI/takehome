@@ -485,7 +485,7 @@ async def run_experiment(
         peak = max((s.concurrency or 8) for s in specs)
         shared_client = _build_shared_client(project, location)
         print(f"warming shared connection pool to concurrency {peak}...")
-        await _warm_up(
+        warmup_records = await _warm_up(
             model=model,
             project=project,
             location=location,

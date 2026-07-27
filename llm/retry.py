@@ -21,10 +21,11 @@ import asyncio
 import random
 import time
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import TypeVar
 
-from llm.errors import LLMError, RetryableError
+from llm.errors import RetryableError
 
 T = TypeVar("T")
 
@@ -151,71 +152,79 @@ async def with_retries(
     attempt = 0
     events: list[RetryEvent] = []
 
-    def fail(exc: LLMError) -> LLMError:
-        """Attach the attempt history to any error leaving this function.
+    def attach(exc: BaseException) -> None:
+        """Record the attempt history on an error leaving this function.
 
-        Every raise site goes through here. Two P1 bugs in review came from
-        hand-attaching the outcome at some raise sites and forgetting others —
-        each time, a failed request reported "one attempt, no failures" and its
-        429s vanished from the offered-attempt error rate. A single choke point
-        makes omission impossible rather than merely discouraged.
+        Three P1 bugs in review were the same shape: an exit path that dropped
+        this, so a failed request reported "one attempt, no failures" and its
+        429s vanished from the offered-attempt error rate.
+
+        The third slipped through an earlier version of this helper, because it
+        was only wired into the `LLMError` handlers — an unclassified SDK or
+        parsing exception on the final attempt bypassed every one of them and
+        escaped bare. It is therefore applied in a blanket handler around the
+        whole loop rather than at each raise, so the guarantee does not depend
+        on anyone remembering. Assignment is best-effort: a handful of exception
+        types define `__slots__`.
         """
-        exc.retry_outcome = RetryOutcome(attempts=attempt, events=tuple(events))
-        return exc
+        if getattr(exc, "retry_outcome", None) is None:
+            with suppress(AttributeError):
+                exc.retry_outcome = RetryOutcome(attempts=attempt, events=tuple(events))
 
-    while True:
-        attempt += 1
-        remaining = policy.max_elapsed_s - (monotonic() - started)
-        if remaining <= 0:
-            attempt -= 1  # this attempt was never issued
-            raise fail(RetryableError(f"retry budget of {policy.max_elapsed_s}s exhausted"))
-        try:
-            # Bound the call itself, not just the sleeps between calls. Checking
-            # only before a backoff meant a single hung attempt could run to the
-            # transport timeout (120s for Gemini) despite a 60s retry budget, so
-            # the advertised deadline was not one.
-            async with asyncio.timeout(remaining):
-                result = await fn()
-        except TimeoutError as exc:
-            events.append(
-                RetryEvent(
-                    attempt=attempt,
-                    status_code=None,
-                    error_class="TimeoutError",
-                    delay_s=0.0,
+    try:
+        while True:
+            attempt += 1
+            remaining = policy.max_elapsed_s - (monotonic() - started)
+            if remaining <= 0:
+                attempt -= 1  # this attempt was never issued
+                raise RetryableError(f"retry budget of {policy.max_elapsed_s}s exhausted")
+            try:
+                # Bound the call itself, not just the sleeps between calls.
+                # Checking only before a backoff meant a single hung attempt
+                # could run to the transport timeout (120s for Gemini) despite a
+                # 60s retry budget, so the advertised deadline was not one.
+                async with asyncio.timeout(remaining):
+                    result = await fn()
+            except TimeoutError as exc:
+                events.append(
+                    RetryEvent(
+                        attempt=attempt,
+                        status_code=None,
+                        error_class="TimeoutError",
+                        delay_s=0.0,
+                    )
                 )
-            )
-            raise fail(
-                RetryableError(f"attempt exceeded remaining budget of {remaining:.1f}s")
-            ) from exc
-        except RetryableError as exc:
-            if on_retryable is not None:
-                on_retryable(exc)
+                raise RetryableError(
+                    f"attempt exceeded remaining budget of {remaining:.1f}s"
+                ) from exc
+            except RetryableError as exc:
+                if on_retryable is not None:
+                    on_retryable(exc)
 
-            giving_up = attempt >= policy.max_attempts
-            delay = 0.0 if giving_up else policy.delay_for(attempt, exc.retry_after, rng)
-            # Sleeping past the budget would fail anyway, so fail now.
-            out_of_time = (monotonic() - started) + delay >= policy.max_elapsed_s
+                giving_up = attempt >= policy.max_attempts
+                delay = 0.0 if giving_up else policy.delay_for(attempt, exc.retry_after, rng)
+                # Sleeping past the budget would fail anyway, so fail now.
+                out_of_time = (monotonic() - started) + delay >= policy.max_elapsed_s
 
-            events.append(
-                RetryEvent(
-                    attempt=attempt,
-                    status_code=exc.status_code,
-                    error_class=type(exc).__name__,
-                    delay_s=0.0 if (giving_up or out_of_time) else delay,
-                    retry_after=exc.retry_after,
+                events.append(
+                    RetryEvent(
+                        attempt=attempt,
+                        status_code=exc.status_code,
+                        error_class=type(exc).__name__,
+                        delay_s=0.0 if (giving_up or out_of_time) else delay,
+                        retry_after=exc.retry_after,
+                    )
                 )
-            )
 
-            if giving_up or out_of_time:
-                raise fail(exc) from None
+                if giving_up or out_of_time:
+                    raise
 
-            await sleep(delay)
-            continue
-        except LLMError as exc:
-            # Terminal on this attempt, but the caller still needs the count.
-            raise fail(exc) from None
+                await sleep(delay)
+                continue
 
-        if on_success is not None:
-            on_success()
-        return result, RetryOutcome(attempts=attempt, events=tuple(events))
+            if on_success is not None:
+                on_success()
+            return result, RetryOutcome(attempts=attempt, events=tuple(events))
+    except BaseException as exc:
+        attach(exc)
+        raise

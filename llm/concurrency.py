@@ -143,9 +143,14 @@ class AdaptiveLimiter(Limiter):
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         """Create an AIMD limiter starting at `limit`, clamped to [min_limit, max_limit]."""
-        super().__init__(limit)
+        # Normalize before handing the value to the base class. Calling
+        # super().__init__(limit) first installed the raw value and only then
+        # computed the bounds, so AdaptiveLimiter(limit=100, max_limit=10)
+        # admitted 100 concurrent requests and stayed above its own advertised
+        # ceiling through several decreases.
         self._min_limit = max(1, min_limit)
         self._max_limit = max(self._min_limit, max_limit)
+        super().__init__(min(max(limit, self._min_limit), self._max_limit))
         self._beta = beta
         self._cooldown_s = cooldown_s
         self._monotonic = monotonic
