@@ -33,6 +33,8 @@ from llm.types import Completion
 
 @dataclass
 class RequestRecord:
+    """Everything recorded about one request, one JSONL line per instance."""
+
     run_id: str
     seq: int
     workload: str
@@ -81,10 +83,12 @@ class RequestRecord:
 
     @property
     def succeeded(self) -> bool:
+        """True when this request produced a usable answer."""
         return self.outcome == "ok"
 
 
 def outcome_for(completion: Completion) -> str:
+    """Classify a completion into one of the harness's outcome buckets."""
     from llm.types import FinishReason
 
     if completion.finish_reason is FinishReason.BLOCKED:
@@ -110,16 +114,19 @@ class RunWriter:
     """
 
     def __init__(self, path: str | os.PathLike[str], meta: dict[str, Any]) -> None:
+        """Open `path` for writing and emit the run's metadata line."""
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._fh = self.path.open("w", encoding="utf-8")
         self._write({"_type": "meta", **meta})
 
     def _write(self, payload: dict[str, Any]) -> None:
+        """Append one JSON line and flush it."""
         self._fh.write(json.dumps(payload, default=str) + "\n")
         self._fh.flush()
 
     def record(self, record: RequestRecord) -> None:
+        """Append one request record."""
         self._write({"_type": "request", **asdict(record)})
 
     def sample(self, payload: dict[str, Any]) -> None:
@@ -127,13 +134,16 @@ class RunWriter:
         self._write({"_type": "sample", **payload})
 
     def close(self) -> None:
+        """Close the underlying file if it is still open."""
         if not self._fh.closed:
             self._fh.close()
 
     def __enter__(self) -> RunWriter:
+        """Enter the context, returning this writer."""
         return self
 
     def __exit__(self, *exc_info: object) -> None:
+        """Close the file on the way out."""
         self.close()
 
 
@@ -180,5 +190,6 @@ def read_run(source: Any) -> tuple[dict[str, Any], list[RequestRecord], list[dic
 def iter_runs(
     paths: Iterable[str | os.PathLike[str]],
 ) -> Iterator[tuple[dict[str, Any], list[RequestRecord], list[dict[str, Any]]]]:
+    """Read several run files in sequence."""
     for path in paths:
         yield read_run(path)

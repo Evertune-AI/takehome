@@ -31,7 +31,7 @@ Two things to add before trusting the output:
   Flash. Pro-tier reasoning models generally enforce a *minimum* budget, in
   which case the `think2-0` arm is not reachable and the ablation needs a
   different floor. `tests/test_live_smoke.py::test_thinking_disabled_spends_no_reasoning_tokens`
-  will fail loudly, which is the intended behaviour.
+  will fail loudly, which is the intended behavior.
 
 ## 2. Another vendor
 
@@ -116,7 +116,7 @@ lossy in the other direction: it cannot express "exactly 512 tokens", and the
 whole thinking finding here depends on a numeric budget. Given that Gemini
 also now offers `ThinkingConfig.thinking_level` (`MINIMAL|LOW|MEDIUM|HIGH`), the
 right long-term shape is probably a union of the two, with providers rejecting
-the form they cannot honour. Today it is an int, and OpenAI would be the
+the form they cannot honor. Today it is an int, and OpenAI would be the
 provider that has to compromise.
 
 **`ServingTier` is Vertex-specific.** OpenAI has service tiers but does not
@@ -181,7 +181,7 @@ If the goal is to learn the most per unit of effort:
    tail question.
 2. **Anthropic** — closest parameter model to Gemini (token budget, cap
    includes thinking), so it directly tests whether the thinking findings
-   generalise or are Gemini-specific.
+   generalize or are Gemini-specific.
 3. **OpenAI** — the useful *contrast*: categorical reasoning control and
    separate caps, which should break the truncation finding and force the
    `reasoning_tokens` field to prove whether it is a real abstraction or a

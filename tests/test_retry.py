@@ -114,7 +114,7 @@ def test_backoff_is_bounded_by_max_delay():
 
 
 def test_full_jitter_spreads_across_the_window():
-    """Partial jitter leaves correlated clients retrying in a synchronised
+    """Partial jitter leaves correlated clients retrying in a synchronized
     pulse; full jitter is why the delay is uniform over [0, ceiling]."""
     policy = RetryPolicy(base_delay_s=4.0, max_delay_s=4.0)
     rng = random.Random(7)

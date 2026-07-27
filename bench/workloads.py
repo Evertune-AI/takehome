@@ -2,7 +2,7 @@
 
 Shaped after Evertune's actual problem domain — asking a model what it believes
 about brands — rather than generic filler, because prompt shape drives both
-thinking-token spend and safety-filter behaviour, and a lorem-ipsum corpus would
+thinking-token spend and safety-filter behavior, and a lorem-ipsum corpus would
 mispredict both.
 
 Everything is seeded and deterministic: two runs of the same workload issue
@@ -72,6 +72,8 @@ _BRIEF_PARAGRAPH = (
 
 @dataclass(frozen=True)
 class Workload:
+    """A named prompt corpus plus the request shape it is issued with."""
+
     name: str
     description: str
     system_prompt: str
@@ -100,6 +102,7 @@ class Workload:
 def _build_prompts(
     seed: int, count: int, padding_paragraphs: int, ask_suffix: str = ""
 ) -> list[str]:
+    """Build `count` deterministic prompts with the given padding and suffix."""
     rng = random.Random(seed)
     prompts = []
     for _ in range(count):

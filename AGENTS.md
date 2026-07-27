@@ -76,5 +76,5 @@ anything to the service.
   (`# noqa` lines all carry a reason).
 - Docstrings should not claim properties the code does not have. Two bugs here
   survived because a docstring asserted an invariant that was never tested.
-- New behaviour needs a test that fails without it. Several tests in this repo
+- New behavior needs a test that fails without it. Several tests in this repo
   were rewritten after a mutation showed they passed against broken code.

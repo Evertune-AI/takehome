@@ -53,6 +53,7 @@ def open_fd_count() -> int | None:
 
 
 def fd_soft_limit() -> int | None:
+    """The process's soft file-descriptor limit, or None if unavailable."""
     try:
         return resource.getrlimit(resource.RLIMIT_NOFILE)[0]
     except (OSError, ValueError):  # pragma: no cover - platform dependent
@@ -61,6 +62,8 @@ def fd_soft_limit() -> int | None:
 
 @dataclass
 class ProbeSample:
+    """One point-in-time reading of client health."""
+
     at: float
     event_loop_lag_s: float
     open_fds: int | None
@@ -69,6 +72,7 @@ class ProbeSample:
     concurrency_limit: int | None
 
     def as_dict(self) -> dict[str, Any]:
+        """Plain-dict form, for the JSONL run file."""
         return {
             "at": self.at,
             "event_loop_lag_s": self.event_loop_lag_s,
@@ -89,6 +93,7 @@ class ClientProbe:
         interval_s: float = 0.5,
         on_sample: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
+        """Create a probe sampling every `interval_s` while the load runs."""
         self._limiter = limiter
         self._interval_s = interval_s
         self._on_sample = on_sample
@@ -96,6 +101,7 @@ class ClientProbe:
         self.samples: list[ProbeSample] = []
 
     async def _loop(self) -> None:
+        """Sample client health on a fixed interval until cancelled."""
         while True:
             before = time.perf_counter()
             try:
@@ -121,10 +127,12 @@ class ClientProbe:
                 self._on_sample(sample.as_dict())
 
     async def __aenter__(self) -> ClientProbe:
+        """Start sampling in the background."""
         self._task = asyncio.create_task(self._loop())
         return self
 
     async def __aexit__(self, *exc_info: object) -> None:
+        """Stop sampling and wait for the task to unwind."""
         if self._task is None:
             return
         self._task.cancel()
@@ -135,10 +143,12 @@ class ClientProbe:
 
     @property
     def peak_lag_s(self) -> float:
+        """Worst event-loop lag observed, in seconds."""
         return max((s.event_loop_lag_s for s in self.samples), default=0.0)
 
     @property
     def peak_fds(self) -> int | None:
+        """Peak open file descriptors observed, or None if unavailable."""
         values = [s.open_fds for s in self.samples if s.open_fds is not None]
         return max(values) if values else None
 

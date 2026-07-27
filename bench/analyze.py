@@ -3,7 +3,7 @@
 Every number quoted in the write-up is produced here from a committed JSONL run
 file, so the write-up can be regenerated and checked rather than trusted.
 
-The organising idea is that a single "error rate" is not a well-defined
+The organizing idea is that a single "error rate" is not a well-defined
 quantity, and reporting one is how two honest measurements of the same endpoint
 end up disagreeing by an order of magnitude:
 
@@ -40,6 +40,7 @@ def percentile(values: Sequence[float], q: float) -> float:
 
 
 def _percentiles(values: Sequence[float]) -> dict[str, float]:
+    """Percentile bundle plus n, mean and max for one series."""
     return {
         "n": len(values),
         "mean": (sum(values) / len(values)) if values else float("nan"),
@@ -53,6 +54,8 @@ def _percentiles(values: Sequence[float]) -> dict[str, float]:
 
 @dataclass
 class Summary:
+    """Everything computed from one run, in the shape the write-up quotes."""
+
     run_id: str
     mode: str
     label: str
@@ -110,6 +113,7 @@ class Summary:
     health_warnings: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
+        """Plain-dict form, for JSON output."""
         return asdict(self)
 
 
@@ -134,6 +138,7 @@ def summarize(
     meta: dict[str, Any] | None = None,
     health_warnings: Iterable[str] = (),
 ) -> Summary:
+    """Reduce a run's records to a `Summary`."""
     meta = meta or {}
     summary = Summary(
         run_id=meta.get("run_id", records[0].run_id if records else "unknown"),
@@ -233,12 +238,14 @@ def summarize(
 
 
 def _fmt(value: float, digits: int = 2, suffix: str = "") -> str:
+    """Format a float, rendering NaN as an em dash."""
     if value is None or (isinstance(value, float) and math.isnan(value)):
         return "—"
     return f"{value:.{digits}f}{suffix}"
 
 
 def render_markdown(summary: Summary) -> str:
+    """Render a summary as the markdown table used in the write-up."""
     lines = [
         f"### {summary.label or summary.run_id} (`{summary.mode}`)",
         "",
@@ -309,6 +316,7 @@ def summarize_file(source: Any) -> Summary:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """CLI entry point: summarize runs and optionally regenerate charts."""
     parser = argparse.ArgumentParser(description="Summarize one or more bench run files.")
     parser.add_argument(
         "paths",

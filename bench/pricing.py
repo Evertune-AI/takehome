@@ -21,11 +21,14 @@ PRICING_CHECKED = "2026-07-26"
 
 @dataclass(frozen=True)
 class ModelPricing:
+    """Per-million-token rates for one model."""
+
     input_per_mtok: float
     output_per_mtok: float
     cached_input_per_mtok: float = 0.0
 
     def cost(self, usage: Usage) -> float:
+        """Dollar cost of one usage record at these rates."""
         billed_input = max(0, usage.input_tokens - usage.cached_input_tokens)
         return (
             billed_input * self.input_per_mtok
@@ -62,6 +65,7 @@ def pricing_for(model: str) -> ModelPricing:
 
 
 def cost_of(model: str, usage: Usage) -> float:
+    """Dollar cost of `usage` for `model`."""
     return pricing_for(model).cost(usage)
 
 

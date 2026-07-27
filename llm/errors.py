@@ -15,6 +15,7 @@ class LLMError(Exception):
     """Base for every error this layer raises."""
 
     def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        """Create an error, optionally carrying the HTTP status that caused it."""
         super().__init__(message)
         self.message = message
         self.status_code = status_code
@@ -35,6 +36,7 @@ class RetryableError(LLMError):
         status_code: int | None = None,
         retry_after: float | None = None,
     ) -> None:
+        """Create a retryable error, optionally with the server's `Retry-After`."""
         super().__init__(message, status_code=status_code)
         self.retry_after = retry_after
 
@@ -57,5 +59,6 @@ class ContentBlockedError(LLMError):
     """
 
     def __init__(self, message: str, *, finish_reason: FinishReason | None = None) -> None:
+        """Create a content-block error, optionally carrying the finish reason."""
         super().__init__(message)
         self.finish_reason = finish_reason

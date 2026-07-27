@@ -45,6 +45,8 @@ from llm.types import CompletionRequest
 
 @dataclass
 class RunConfig:
+    """One experiment arm: which workload, and the knobs applied to every request."""
+
     workload: Workload
     temperature: float = 0.0
     reasoning_tokens: int | None = None
@@ -53,6 +55,7 @@ class RunConfig:
     label: str = ""
 
     def request_for(self, prompt: str) -> CompletionRequest:
+        """Build the request for one prompt under this configuration."""
         return CompletionRequest(
             question=prompt,
             system_prompt=self.workload.system_prompt,
@@ -138,6 +141,8 @@ async def _execute_one(
 
 @dataclass
 class RunResult:
+    """Everything one run produced: its records, timing, and health warnings."""
+
     run_id: str
     mode: str
     records: list[RequestRecord]
@@ -148,6 +153,7 @@ class RunResult:
 
     @property
     def wall_clock_s(self) -> float:
+        """Wall-clock seconds from first request issued to last one finished."""
         return self.ended_at - self.started_at
 
 

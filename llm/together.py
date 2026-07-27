@@ -5,7 +5,7 @@ this exercise, so this provider is covered by mocked unit tests only. The
 migration is mechanical and the mapping is pinned by `tests/test_together.py`,
 but it has not been exercised end-to-end.
 
-One behavioural change was made deliberately: the original sent the user turn
+One behavioral change was made deliberately: the original sent the user turn
 *before* the system turn. Chat APIs in this family are trained with the system
 turn first, and most serving stacks treat leading position as meaningful, so
 the original ordering was most likely an accident rather than an intent. It is
@@ -41,6 +41,8 @@ _FINISH_REASON_MAP: dict[str, FinishReason] = {
 
 
 class Together(LLM):
+    """Together-hosted chat provider, migrated onto the reshaped interface."""
+
     def __init__(
         self,
         *,
@@ -50,6 +52,7 @@ class Together(LLM):
         retry_policy: RetryPolicy | None = None,
         client: Any | None = None,
     ) -> None:
+        """Build a provider. Pass `client` to inject a fake and avoid needing a key."""
         super().__init__(limiter if limiter is not None else StaticLimiter(100))
         self._model = model or os.getenv("TOGETHER_MODEL")
         self._retry_policy = retry_policy or RetryPolicy()
@@ -57,9 +60,11 @@ class Together(LLM):
 
     @property
     def model(self) -> str | None:
+        """The configured model id, if one was set."""
         return self._model
 
     async def complete(self, request: CompletionRequest) -> Completion:
+        """Generate one completion, rejecting capabilities this provider lacks."""
         # Fail loudly on capabilities this provider does not have. Silently
         # dropping them would let a streaming experiment compare a streamed
         # Gemini against a non-streamed Together and report the difference as a
@@ -86,6 +91,7 @@ class Together(LLM):
         )
 
         async def attempt() -> Any:
+            """One try, with vendor exceptions mapped onto the shared taxonomy."""
             try:
                 return await self._client.chat.completions.create(
                     model=self._model,
@@ -141,6 +147,7 @@ class Together(LLM):
         )
 
     async def aclose(self) -> None:
+        """Release the client's transport resources."""
         close = getattr(self._client, "close", None)
         if close is None:
             return
@@ -150,12 +157,14 @@ class Together(LLM):
 
 
 def _enum_value(value: Any) -> str | None:
+    """Unwrap an enum to its string value, or None if absent or empty."""
     if value is None:
         return None
     return str(getattr(value, "value", value) or "") or None
 
 
 def _classify(exc: Exception) -> Exception:
+    """Map a vendor exception onto the shared taxonomy by status code."""
     status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
     if isinstance(status, int):
         if status in _RETRYABLE_STATUS:

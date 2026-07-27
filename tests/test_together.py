@@ -76,7 +76,7 @@ async def test_maps_usage_and_answer():
 
 
 async def test_system_prompt_comes_first():
-    """Behavioural change from the original, which sent the user turn first.
+    """Behavioral change from the original, which sent the user turn first.
 
     Chat models in this family are trained with the system turn leading, so the
     original ordering was most likely accidental. Flagged rather than silent.

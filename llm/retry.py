@@ -59,6 +59,7 @@ class RetryOutcome:
 
     @property
     def retry_count(self) -> int:
+        """Number of attempts that failed."""
         return len(self.events)
 
     @property
@@ -68,6 +69,7 @@ class RetryOutcome:
 
     @property
     def status_codes(self) -> list[int | None]:
+        """HTTP status of each failed attempt, for separating 429s from 5xx."""
         return [e.status_code for e in self.events]
 
 
@@ -83,6 +85,8 @@ def outcome_of(exc: BaseException) -> RetryOutcome:
 
 @dataclass(frozen=True)
 class RetryPolicy:
+    """Backoff limits: how many tries, how long to wait, and how long in total."""
+
     max_attempts: int = 4
     max_elapsed_s: float = 60.0
     base_delay_s: float = 0.5
@@ -106,7 +110,7 @@ class RetryPolicy:
             # Jitter the server hint too. A `Retry-After` is the *most*
             # correlated signal there is — every throttled client receives the
             # same value and would otherwise retry in the same instant, which is
-            # exactly the synchronised pulse the full-jitter comment below
+            # exactly the synchronized pulse the full-jitter comment below
             # exists to prevent. Never retry earlier than the server asked, so
             # jitter upward.
             return (rng or random).uniform(capped, capped * 1.25)
@@ -114,7 +118,7 @@ class RetryPolicy:
         ceiling = min(self.max_delay_s, self.base_delay_s * self.multiplier ** (attempt - 1))
         # Full jitter: uniform over [0, ceiling] rather than ceiling +/- noise.
         # Under a correlated 429 storm every client computes the same ceiling,
-        # so partial jitter still leaves them retrying in a synchronised pulse.
+        # so partial jitter still leaves them retrying in a synchronized pulse.
         # Full jitter spreads them across the whole window.
         return (rng or random).uniform(0.0, ceiling)
 

@@ -35,6 +35,8 @@ DEFAULT_RESULTS_DIR = Path("bench/results")
 
 @dataclass
 class RunSpec:
+    """One run's full specification: workload, drive mode, limits and budget."""
+
     label: str
     workload: str = "short"
     mode: str = "closed"
@@ -60,6 +62,7 @@ class RunSpec:
     notes: str = ""
 
     def build_limiter(self) -> Limiter:
+        """Build the limiter this spec calls for."""
         base = self.concurrency or 16
         if self.limiter == "aimd":
             return AdaptiveLimiter(limit=max(2, base // 4), min_limit=1, max_limit=base * 4)
@@ -111,6 +114,7 @@ def _thinking() -> list[RunSpec]:
 
 
 def _soak() -> list[RunSpec]:
+    """Sustained load at fixed concurrency; looks for drift over time."""
     return [
         RunSpec(
             label="soak",
@@ -127,6 +131,7 @@ def _soak() -> list[RunSpec]:
 
 
 def _payload() -> list[RunSpec]:
+    """Input and output size scaling across the four workloads."""
     return [
         RunSpec(
             label=f"payload-{name}",
@@ -141,6 +146,7 @@ def _payload() -> list[RunSpec]:
 
 
 def _streaming() -> list[RunSpec]:
+    """Streaming against non-streaming, with thinking on and off."""
     return [
         RunSpec(
             label=f"stream-{'on' if stream else 'off'}-think-{budget}",
@@ -221,6 +227,7 @@ def _thinking_isolated() -> list[RunSpec]:
 
 
 def _smoke() -> list[RunSpec]:
+    """Twenty requests: integration check and usage-metadata verification."""
     return [
         RunSpec(
             label="smoke",
@@ -248,6 +255,8 @@ EXPERIMENTS: dict[str, Callable[[], list[RunSpec]]] = {
 
 @dataclass
 class Plan:
+    """A costed experiment plan, shown before anything is sent."""
+
     experiment: str
     specs: list[RunSpec]
     model: str
@@ -257,6 +266,7 @@ class Plan:
 
 
 def build_plan(experiment: str, model: str = DEFAULT_MODEL) -> Plan:
+    """Cost an experiment without issuing any requests."""
     specs = EXPERIMENTS[experiment]()
     plan = Plan(experiment=experiment, specs=specs, model=model)
 
@@ -285,6 +295,7 @@ def build_plan(experiment: str, model: str = DEFAULT_MODEL) -> Plan:
 
 
 def render_plan(plan: Plan) -> str:
+    """Render a plan as the table printed before every run."""
     lines = [
         f"Experiment: {plan.experiment}   model: {plan.model}",
         "",
@@ -310,6 +321,7 @@ def _make_provider(
     location: str | None,
     shared_client: Any | None = None,
 ) -> Gemini:
+    """Build a provider configured for one run spec."""
     return Gemini(
         project=project,
         location=location,
@@ -322,6 +334,7 @@ def _make_provider(
 
 
 def _build_shared_client(project: str, location: str | None) -> Any:
+    """Build a `genai.Client` to be shared across an experiment's runs."""
     from google import genai
     from google.genai import types as genai_types
 
@@ -342,7 +355,7 @@ async def _warm_up(
     """Open the connection pool before anything is measured.
 
     Results are discarded. Without this the first measured level pays TLS
-    handshakes that land in its latency tail and get read as service behaviour.
+    handshakes that land in its latency tail and get read as service behavior.
     """
     spec = RunSpec(label="warmup", concurrency=concurrency, n_requests=concurrency * 2)
     provider = _make_provider(spec, model, project, location, shared_client=client)
@@ -359,6 +372,7 @@ async def _run_spec(
     out_dir: Path,
     shared_client: Any | None = None,
 ) -> RunResult:
+    """Execute one spec, writing its records to a new run file."""
     provider = _make_provider(spec, model, project, location, shared_client=shared_client)
     config = RunConfig(
         workload=WORKLOADS[spec.workload],
@@ -419,11 +433,12 @@ async def run_experiment(
     out_dir: Path,
     only: str | None = None,
 ) -> list[RunResult]:
+    """Run every spec in an experiment, sharing a warm client where asked."""
     specs = EXPERIMENTS[experiment]()
     if only:
         specs = [s for s in specs if s.label == only]
         if not specs:
-            raise SystemExit(f"no run labelled {only!r} in experiment {experiment!r}")
+            raise SystemExit(f"no run labeled {only!r} in experiment {experiment!r}")
 
     # ASYNC240: a blocking syscall in an async function, but it runs once before
     # any load is offered. Pulling in anyio to avoid one mkdir would be a
@@ -472,6 +487,7 @@ async def run_experiment(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """CLI entry point. Prints the plan; spends nothing without --confirm."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--experiment", required=True, choices=sorted(EXPERIMENTS))
     parser.add_argument(
@@ -479,9 +495,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="actually issue requests and spend money. Without it, prints the plan only.",
     )
-    parser.add_argument(
-        "--only", default=None, help="run a single labelled run from the experiment"
-    )
+    parser.add_argument("--only", default=None, help="run a single labeled run from the experiment")
     parser.add_argument("--model", default=os.getenv("GEMINI_MODEL", DEFAULT_MODEL))
     parser.add_argument("--project", default=os.getenv("GOOGLE_CLOUD_PROJECT"))
     parser.add_argument("--location", default=os.getenv("GOOGLE_CLOUD_LOCATION", "us-central1"))

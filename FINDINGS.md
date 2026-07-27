@@ -38,7 +38,7 @@ second-order.
 
 ---
 
-## 1. Behaviour under load
+## 1. Behavior under load
 
 ### Sustained: the number I would actually plan against
 
@@ -118,7 +118,7 @@ specifically to catch closed-loop testing flattering the tail, and argued it
 "licenses trust in every other number in this document." Two problems, both mine:
 
 1. **The maximum rate tested was 8 rps against a demonstrated 51 rps** — about
-   15% utilisation. Coordinated omission is a saturation phenomenon. Finding no
+   15% utilization. Coordinated omission is a saturation phenomenon. Finding no
    queueing at ρ≈0.15 is close to tautological.
 2. **`queue_delay_s` was measured before limiter admission**, so it could only
    ever see asyncio task-dispatch lag, not service backpressure. Its values sit
@@ -276,7 +276,7 @@ measurement):
 
 A **29.7×** increase in input tokens moved p50 by 0.01s. Prefill is effectively
 free in latency terms; only the bill moves. Generous RAG context is cheap — a
-useful thing to know before optimising the wrong end.
+useful thing to know before optimizing the wrong end.
 
 ### Operational details
 
@@ -317,7 +317,7 @@ claim:** I originally wrote that the refactor "cannot silently break a caller."
 It could — `complete()` was `@abstractmethod`, which meant an existing provider
 implementing only the old two methods could no longer even be instantiated.
 `complete()` now raises `NotImplementedError` instead, so legacy subclasses
-construct and keep working. One behaviour change remains and is deliberate:
+construct and keep working. One behavior change remains and is deliberate:
 `ask_generic_question` raises on a blocked response rather than returning an
 empty string, because the legacy signature promises `str`.
 
@@ -443,7 +443,7 @@ a guessed throughput. Fixed, and the estimate now derives from measured rate.
 - **The 429 path is barely exercised.** Three 429s means the retry logic is
   validated by unit tests, not by production conditions.
 - **Together is unverified.** No API key was available; mocked tests only. One
-  deliberate behaviour change: the original sent the user turn before the system
+  deliberate behavior change: the original sent the user turn before the system
   turn, which these models are not trained for. Corrected and pinned by a test.
 
 ---

@@ -125,7 +125,7 @@ async def test_streaming_reports_ttft(provider):
     The generous token cap and the terse system instruction are both load
     bearing: without them 2.5 Flash writes a preamble and an explanation for a
     five-item list, blows past a small cap, and the run ends in MAX_TOKENS —
-    which is a real behaviour worth knowing but not what this test is for.
+    which is a real behavior worth knowing but not what this test is for.
     """
     completion = await provider.complete(
         CompletionRequest(

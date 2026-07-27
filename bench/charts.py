@@ -28,11 +28,13 @@ _MUTED = "#7f7f7f"
 
 
 def _label_number(label: str, prefix: str) -> float | None:
+    """Pull the number following `prefix` out of a run label, if present."""
     match = re.search(rf"{prefix}(-?\d+(?:\.\d+)?)", label)
     return float(match.group(1)) if match else None
 
 
 def _finish(fig, out: Path) -> Path:
+    """Lay out, save and close a figure. Returns the path written."""
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.tight_layout()
     fig.savefig(out, dpi=140)

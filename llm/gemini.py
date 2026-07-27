@@ -5,7 +5,7 @@ Where this diverges from the Together provider, and why:
 1. **System prompt is not a message.** Together takes it as a chat turn with
    ``role="system"``. Vertex has a dedicated ``system_instruction`` field on the
    generation config, and passing the system prompt as a user turn instead
-   measurably changes behaviour. This is a genuine API-shape difference, not a
+   measurably changes behavior. This is a genuine API-shape difference, not a
    stylistic one.
 
 2. **Thinking is a first-class parameter, defaulted off.** 2.5 Flash is a
@@ -98,6 +98,7 @@ class Gemini(LLM):
         timeout_s: float = DEFAULT_TIMEOUT_S,
         client: Any | None = None,
     ) -> None:
+        """Build a provider. Pass `client` to inject a fake and avoid needing credentials."""
         super().__init__(limiter if limiter is not None else StaticLimiter(32))
         self._project = project or os.getenv("GOOGLE_CLOUD_PROJECT")
         self._location = location or os.getenv("GOOGLE_CLOUD_LOCATION") or DEFAULT_LOCATION
@@ -125,6 +126,7 @@ class Gemini(LLM):
 
     @property
     def model(self) -> str:
+        """The model id requested. The *served* version is on `Completion.model`."""
         return self._model
 
     async def aclose(self) -> None:
@@ -141,6 +143,7 @@ class Gemini(LLM):
     # ------------------------------------------------------------------ config
 
     def _build_config(self, request: CompletionRequest) -> genai_types.GenerateContentConfig:
+        """Translate a vendor-neutral request into Vertex's generation config."""
         budget = (
             request.reasoning_tokens
             if request.reasoning_tokens is not None
@@ -176,6 +179,7 @@ class Gemini(LLM):
     # ----------------------------------------------------------------- request
 
     async def complete(self, request: CompletionRequest) -> Completion:
+        """Generate one completion, retrying transient failures."""
         config = self._build_config(request)
         started = time.perf_counter()
 
@@ -184,6 +188,7 @@ class Gemini(LLM):
             call = self._stream_once if request.stream else self._call_once
 
             async def attempt() -> tuple[Any, float | None]:
+                """One try: the response plus TTFT, or a classified exception."""
                 return await call(request, config)
 
             (response, ttft_s), outcome = await with_retries(
@@ -216,6 +221,7 @@ class Gemini(LLM):
     async def _call_once(
         self, request: CompletionRequest, config: genai_types.GenerateContentConfig
     ) -> tuple[Any, float | None]:
+        """Issue one non-streaming request and map its failures onto the taxonomy."""
         try:
             response = await self._client.aio.models.generate_content(
                 model=self._model, contents=request.question, config=config
@@ -260,6 +266,7 @@ class Gemini(LLM):
         outcome: RetryOutcome,
         admission_wait_s: float = 0.0,
     ) -> Completion:
+        """Map a Vertex response onto `Completion`."""
         usage = _extract_usage(response)
         raw_reason = _extract_raw_finish_reason(response)
         text = _extract_text(response)
@@ -318,6 +325,7 @@ async def _aclose_genai_client(client: Any) -> None:
 
 
 def _enum_value(value: Any) -> str | None:
+    """Unwrap an enum to its string value, or None if absent or empty."""
     if value is None:
         return None
     return str(getattr(value, "value", value) or "") or None
@@ -343,6 +351,7 @@ def _extract_text(response: Any) -> str:
 
 
 def _extract_raw_finish_reason(response: Any) -> str | None:
+    """The raw vendor finish reason of the first candidate, if there is one."""
     candidates = getattr(response, "candidates", None) or []
     if not candidates:
         return None
@@ -350,6 +359,7 @@ def _extract_raw_finish_reason(response: Any) -> str | None:
 
 
 def _extract_usage(response: Any) -> Usage:
+    """Map Vertex's token counters onto `Usage`, folding thinking into billable output."""
     meta = getattr(response, "usage_metadata", None)
     if meta is None:
         return Usage()
@@ -376,6 +386,7 @@ def _extract_usage(response: Any) -> Usage:
 
 
 def _extract_serving_tier(response: Any) -> ServingTier:
+    """Which capacity pool served this request, per `usage_metadata.traffic_type`."""
     meta = getattr(response, "usage_metadata", None)
     raw = _enum_value(getattr(meta, "traffic_type", None)) if meta else None
     return _TRAFFIC_TYPE_MAP.get(raw or "", ServingTier.UNKNOWN)
@@ -432,6 +443,7 @@ def _merge_chunks(chunks: list[Any]) -> Any:
 
 
 def _retry_after_from(exc: Any) -> float | None:
+    """Seconds from a `Retry-After` header, or None if absent or not numeric."""
     response = getattr(exc, "response", None)
     headers = getattr(response, "headers", None)
     if not headers:
@@ -448,7 +460,7 @@ def _retry_after_from(exc: Any) -> float | None:
 def _classify(exc: Exception) -> Exception:
     """Map SDK and transport failures onto the shared taxonomy.
 
-    Returns the original exception unchanged when it is not recognised. Callers
+    Returns the original exception unchanged when it is not recognized. Callers
     use ``_reraise(exc)``, so re-raising the same object would
     make it its own ``__cause__``; ``_reraise`` handles that.
     """

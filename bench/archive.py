@@ -40,6 +40,7 @@ class RunRef:
     _read: Callable[[], str]
 
     def read_text(self) -> str:
+        """Read this run's JSONL, decompressing or unzipping as needed."""
         return self._read()
 
     @property
@@ -50,6 +51,8 @@ class RunRef:
 
 
 def _loose_ref(path: Path) -> RunRef:
+    """Wrap a path on disk as a `RunRef`."""
+
     def read() -> str:
         if path.suffix == ".gz":
             with gzip.open(path, "rt", encoding="utf-8") as fh:
@@ -60,6 +63,8 @@ def _loose_ref(path: Path) -> RunRef:
 
 
 def _archive_refs(archive: Path) -> list[RunRef]:
+    """List an archive's members as `RunRef`s."""
+
     def reader(member: str) -> Callable[[], str]:
         def read() -> str:
             # Opened per read rather than held: a long-lived ZipFile handle
@@ -146,6 +151,7 @@ def pack(directory: str | Path, *, remove: bool = True) -> tuple[Path, int]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """CLI entry point: pack loose runs into the archive, or list what is stored."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("pack", "list"))
     parser.add_argument("directory", type=Path, default=Path("bench/results"), nargs="?")

@@ -75,6 +75,7 @@ class Usage:
         return max(0, self.output_tokens - self.reasoning_tokens)
 
     def __add__(self, other: Usage) -> Usage:
+        """Sum two usage records field by field, for run totals."""
         return Usage(
             input_tokens=self.input_tokens + other.input_tokens,
             output_tokens=self.output_tokens + other.output_tokens,

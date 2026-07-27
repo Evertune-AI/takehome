@@ -23,7 +23,7 @@ The shim is deliberate rather than lazy: it keeps the diff readable as a
 migration, and an existing provider that implements only the old two methods
 still constructs and still works.
 
-One behaviour *does* change, and it is not silent: ``ask_generic_question``
+One behavior *does* change, and it is not silent: ``ask_generic_question``
 now raises ``ContentBlockedError`` where a blocked response previously yielded
 an empty answer. That is deliberate — the legacy return type annotates
 ``answer: str``, and handing back ``None`` under that annotation is precisely
@@ -66,10 +66,12 @@ class LLM:
         output_tokens: int
 
     def __init__(self, limiter: Limiter | None = None) -> None:
+        """Create a provider using `limiter` for admission control."""
         self._limiter = limiter if limiter is not None else StaticLimiter(100)
 
     @property
     def limiter(self) -> Limiter:
+        """The limiter governing this provider's concurrency."""
         return self._limiter
 
     async def complete(self, request: CompletionRequest) -> Completion:
@@ -98,9 +100,11 @@ class LLM:
         """Release transport resources. Idempotent."""
 
     async def __aenter__(self) -> LLM:
+        """Enter the async context, returning this provider."""
         return self
 
     async def __aexit__(self, *exc_info: object) -> None:
+        """Leave the async context, releasing transport resources."""
         await self.aclose()
 
     def parallelism(self) -> int:
