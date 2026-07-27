@@ -151,19 +151,24 @@ async def with_retries(
     attempt = 0
     events: list[RetryEvent] = []
 
+    def fail(exc: LLMError) -> LLMError:
+        """Attach the attempt history to any error leaving this function.
+
+        Every raise site goes through here. Two P1 bugs in review came from
+        hand-attaching the outcome at some raise sites and forgetting others —
+        each time, a failed request reported "one attempt, no failures" and its
+        429s vanished from the offered-attempt error rate. A single choke point
+        makes omission impossible rather than merely discouraged.
+        """
+        exc.retry_outcome = RetryOutcome(attempts=attempt, events=tuple(events))
+        return exc
+
     while True:
         attempt += 1
         remaining = policy.max_elapsed_s - (monotonic() - started)
         if remaining <= 0:
-            # Carry the attempts already made. Raising a bare error here would
-            # let `outcome_of` fall back to "one attempt, no failures", silently
-            # dropping every preceding 429 from the offered-attempt error rate —
-            # the same class of bug as counting only retry events.
-            exhausted = RetryableError(
-                f"retry budget of {policy.max_elapsed_s}s exhausted before attempt {attempt}"
-            )
-            exhausted.retry_outcome = RetryOutcome(attempts=attempt - 1, events=tuple(events))
-            raise exhausted
+            attempt -= 1  # this attempt was never issued
+            raise fail(RetryableError(f"retry budget of {policy.max_elapsed_s}s exhausted"))
         try:
             # Bound the call itself, not just the sleeps between calls. Checking
             # only before a backoff meant a single hung attempt could run to the
@@ -172,20 +177,17 @@ async def with_retries(
             async with asyncio.timeout(remaining):
                 result = await fn()
         except TimeoutError as exc:
-            timed_out = RetryableError(f"attempt exceeded remaining budget of {remaining:.1f}s")
-            timed_out.retry_outcome = RetryOutcome(
-                attempts=attempt,
-                events=(
-                    *events,
-                    RetryEvent(
-                        attempt=attempt,
-                        status_code=None,
-                        error_class="TimeoutError",
-                        delay_s=0.0,
-                    ),
-                ),
+            events.append(
+                RetryEvent(
+                    attempt=attempt,
+                    status_code=None,
+                    error_class="TimeoutError",
+                    delay_s=0.0,
+                )
             )
-            raise timed_out from exc
+            raise fail(
+                RetryableError(f"attempt exceeded remaining budget of {remaining:.1f}s")
+            ) from exc
         except RetryableError as exc:
             if on_retryable is not None:
                 on_retryable(exc)
@@ -206,15 +208,13 @@ async def with_retries(
             )
 
             if giving_up or out_of_time:
-                exc.retry_outcome = RetryOutcome(attempts=attempt, events=tuple(events))
-                raise
+                raise fail(exc) from None
 
             await sleep(delay)
             continue
         except LLMError as exc:
-            # Terminal on the first try, but the caller still wants the count.
-            exc.retry_outcome = RetryOutcome(attempts=attempt, events=tuple(events))
-            raise
+            # Terminal on this attempt, but the caller still needs the count.
+            raise fail(exc) from None
 
         if on_success is not None:
             on_success()

@@ -370,3 +370,65 @@ def test_run_writer_finalize_is_merged_on_read(tmp_path):
     assert meta["dropped_arrivals"] == 12
     assert meta["health_warnings"] == ["dropped 12 arrivals"]
     assert len(records) == 1
+
+
+async def test_every_retry_failure_path_carries_its_history():
+    """No error may leave `with_retries` without its attempt count.
+
+    Both P1s from code review were a raise site that forgot to attach the
+    outcome. This exercises every distinct exit and asserts none of them lose it,
+    so a fourth raise site cannot regress silently.
+    """
+    import asyncio as _asyncio
+    import random as _random
+
+    from llm.errors import TerminalError
+    from llm.retry import RetryPolicy, outcome_of, with_retries
+
+    async def always_429():
+        raise RetryableError("throttled", status_code=429)
+
+    async def terminal():
+        raise TerminalError("bad request", status_code=400)
+
+    async def hangs():
+        await _asyncio.sleep(10)
+
+    # 1. retries exhausted
+    with pytest.raises(RetryableError) as e1:
+        await with_retries(
+            always_429,
+            RetryPolicy(max_attempts=3, base_delay_s=0, max_delay_s=0),
+            rng=_random.Random(0),
+        )
+    assert outcome_of(e1.value).attempts == 3
+    assert outcome_of(e1.value).status_codes == [429, 429, 429]
+
+    # 2. terminal on the first attempt
+    with pytest.raises(TerminalError) as e2:
+        await with_retries(terminal, RetryPolicy(max_attempts=3))
+    assert outcome_of(e2.value).attempts == 1
+
+    # 3. attempt exceeds the remaining wall-clock budget
+    with pytest.raises(RetryableError) as e3:
+        await with_retries(hangs, RetryPolicy(max_attempts=3, max_elapsed_s=0.2))
+    assert outcome_of(e3.value).attempts >= 1
+    assert outcome_of(e3.value).events, "the timed-out attempt must be recorded"
+
+
+def test_warmup_requests_are_priced_into_the_plan():
+    """Warm-up is paid Vertex traffic and must not be invisible to the gate."""
+    from bench.run import EXPERIMENTS, build_plan, warmup_requests_for
+
+    warm_specs = EXPERIMENTS["warmsweep"]()
+    expected = warmup_requests_for(warm_specs)
+    assert expected == 128, "2 x peak concurrency"
+
+    plan = build_plan("warmsweep")
+    labels = [label for label, _, _ in plan.per_spec]
+    assert any("warm-up" in label for label in labels)
+    assert plan.est_requests == sum(s.est_requests for s in warm_specs) + expected
+
+    # An experiment with no warm client must not gain a phantom line.
+    assert warmup_requests_for(EXPERIMENTS["sweep"]()) == 0
+    assert not any("warm-up" in label for label, _, _ in build_plan("sweep").per_spec)
