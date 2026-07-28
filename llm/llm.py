@@ -12,3 +12,10 @@ class LLM:
 
     def parallelism(self):
         raise NotImplementedError()
+
+    def model_name(self) -> str:
+        raise NotImplementedError()
+
+    async def aclose(self) -> None:
+        """No-op by default -- only providers that own their own connection
+        pool (e.g. Gemini) need to override this."""

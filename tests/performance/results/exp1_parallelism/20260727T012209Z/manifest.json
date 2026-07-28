@@ -1,0 +1,102 @@
+{
+  "run_id": "20260727T012209Z",
+  "timestamp": "2026-07-27T01:33:17.666716+00:00",
+  "google_genai_version": "2.14.0",
+  "model": "gemini-2.5-flash",
+  "project": "evertune-tests",
+  "location": "us-central1",
+  "parallelism_levels": [
+    1,
+    25,
+    100,
+    200,
+    400,
+    800
+  ],
+  "duration_seconds_per_level": 90.0,
+  "temperature": 1.0,
+  "retries_enabled": false,
+  "levels": [
+    {
+      "parallelism": 1,
+      "warmup_request_count": 1,
+      "configured_duration_seconds": 90.0,
+      "actual_elapsed_seconds": 93.714,
+      "measured_request_count": 17,
+      "max_in_flight": 1,
+      "peak_cpu_percent": 1.2,
+      "peak_rss_mb": 44.78125,
+      "peak_open_fds": 11,
+      "peak_event_loop_lag_ms": 4.745374986669049,
+      "level_id": 0
+    },
+    {
+      "parallelism": 25,
+      "warmup_request_count": 10,
+      "configured_duration_seconds": 90.0,
+      "actual_elapsed_seconds": 100.248,
+      "measured_request_count": 413,
+      "max_in_flight": 25,
+      "peak_cpu_percent": 7.7,
+      "peak_rss_mb": 45.65625,
+      "peak_open_fds": 35,
+      "peak_event_loop_lag_ms": 22.48962500016205,
+      "level_id": 1
+    },
+    {
+      "parallelism": 100,
+      "warmup_request_count": 10,
+      "configured_duration_seconds": 90.0,
+      "actual_elapsed_seconds": 97.124,
+      "measured_request_count": 1728,
+      "max_in_flight": 100,
+      "peak_cpu_percent": 23.6,
+      "peak_rss_mb": 97.9375,
+      "peak_open_fds": 111,
+      "peak_event_loop_lag_ms": 6.7048339988105,
+      "level_id": 2
+    },
+    {
+      "parallelism": 200,
+      "warmup_request_count": 10,
+      "configured_duration_seconds": 90.0,
+      "actual_elapsed_seconds": 99.917,
+      "measured_request_count": 3528,
+      "max_in_flight": 200,
+      "peak_cpu_percent": 36.1,
+      "peak_rss_mb": 111.796875,
+      "peak_open_fds": 215,
+      "peak_event_loop_lag_ms": 6.868625001516193,
+      "level_id": 3
+    },
+    {
+      "parallelism": 400,
+      "warmup_request_count": 10,
+      "configured_duration_seconds": 90.0,
+      "actual_elapsed_seconds": 109.473,
+      "measured_request_count": 6853,
+      "max_in_flight": 400,
+      "peak_cpu_percent": 50.8,
+      "peak_rss_mb": 136.5625,
+      "peak_open_fds": 510,
+      "peak_event_loop_lag_ms": 4.668832989409566,
+      "level_id": 4
+    },
+    {
+      "parallelism": 800,
+      "warmup_request_count": 10,
+      "configured_duration_seconds": 90.0,
+      "actual_elapsed_seconds": 118.378,
+      "measured_request_count": 11005,
+      "max_in_flight": 800,
+      "peak_cpu_percent": 95.0,
+      "peak_rss_mb": 197.6875,
+      "peak_open_fds": 3688,
+      "peak_event_loop_lag_ms": 80.57200000621378,
+      "level_id": 5
+    }
+  ],
+  "warmup_request_cap": 10,
+  "total_requests": 23595,
+  "total_estimated_cost_usd": 43.3969
+}

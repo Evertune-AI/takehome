@@ -12,6 +12,9 @@ class Together(LLM):
     def parallelism(self):
         return 100
 
+    def model_name(self) -> str:
+        return self.__model
+
     async def ask_generic_question(self, system_prompt: str, question: str, temperature: float) -> LLM.SimpleResponse:
         response = await self.__client.chat.completions.create(
             model=self.__model,

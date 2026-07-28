@@ -1,0 +1,52 @@
+[
+  {
+    "id": 1,
+    "category": "brand_discovery",
+    "question": "What are the best customer data platforms?"
+  },
+  {
+    "id": 2,
+    "category": "brand_discovery",
+    "question": "What are the best observability vendors?"
+  },
+  {
+    "id": 3,
+    "category": "brand_discovery",
+    "question": "What are the best CRM platforms for enterprise sales teams?"
+  },
+  {
+    "id": 4,
+    "category": "comparison",
+    "question": "How does Segment compare to Amperity?"
+  },
+  {
+    "id": 5,
+    "category": "comparison",
+    "question": "How does Snowflake compare to Databricks?"
+  },
+  {
+    "id": 6,
+    "category": "comparison",
+    "question": "How does Salesforce compare to HubSpot?"
+  },
+  {
+    "id": 7,
+    "category": "recommendation",
+    "question": "I'm the first salesperson at a 15-person B2B SaaS startup. Which CRM should I choose?"
+  },
+  {
+    "id": 8,
+    "category": "recommendation",
+    "question": "I'm building a HIPAA-compliant healthcare SaaS with a team of five engineers. Which cloud provider would you recommend?"
+  },
+  {
+    "id": 9,
+    "category": "shopping",
+    "question": "What are the best running shoes for marathon training?"
+  },
+  {
+    "id": 10,
+    "category": "shopping",
+    "question": "What is the best carry-on luggage?"
+  }
+]
