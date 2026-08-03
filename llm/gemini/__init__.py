@@ -6,9 +6,16 @@
 ``transport``  pinning the async transport and sizing its connection pool
 """
 
+from .auth import needs_refresh, refresh_credentials, resolve_credentials
 from .classify import classify_response, usage_from_response, visible_text
 from .faults import classify_exception
-from .provider import BRAND_RANKING, NO_THINKING_BASELINE, Gemini, RequestProfile
+from .provider import (
+    BRAND_RANKING,
+    NO_THINKING_BASELINE,
+    Gemini,
+    PreflightReport,
+    RequestProfile,
+)
 from .transport import (
     TransportConfig,
     TransportPinningError,
@@ -23,7 +30,11 @@ __all__ = [
     "BRAND_RANKING",
     "NO_THINKING_BASELINE",
     "Gemini",
+    "PreflightReport",
     "RequestProfile",
+    "needs_refresh",
+    "refresh_credentials",
+    "resolve_credentials",
     "TransportConfig",
     "TransportPinningError",
     "assert_transport_pinned",

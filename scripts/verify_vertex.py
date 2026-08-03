@@ -26,8 +26,7 @@ from dataclasses import replace
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from llm.gemini import BRAND_RANKING, NO_THINKING_BASELINE, Gemini, RequestProfile
-from llm.gemini.transport import live_pool_limits, sdk_retry_attempts
+from llm.gemini import NO_THINKING_BASELINE, Gemini, RequestProfile
 
 SYSTEM = "You are a market research assistant. Answer concisely."
 PROMPT = (
@@ -78,16 +77,17 @@ async def main() -> int:
 
     print(f"project={args.project} location={args.location}")
 
-    provider = Gemini(
+    # Authenticate, verify the transport and probe the model before anything
+    # else runs. Constructing Gemini() directly would defer all of that into
+    # the first request, on the event loop.
+    provider = await Gemini.create(
         project=args.project,
         location=args.location,
         max_concurrent=args.max_concurrent,
         timeout_s=120.0,
     )
-    print(
-        f"transport pinned: pool={live_pool_limits(provider._client)} "
-        f"sdk_retry_attempts={sdk_retry_attempts(provider._client)}"
-    )
+    print("preflight:")
+    print("  " + provider.preflight_report.summary().replace("\n", "\n  "))
 
     try:
         show("1. baseline request (thinking on, cap sized correctly)",

@@ -37,6 +37,7 @@ from ..dispositions import Disposition, disposition_for_fault
 from ..faults import ProviderFault
 from ..result import GenerationResult
 from ..retry import RetryPolicy
+from .auth import needs_refresh, refresh_credentials, resolve_credentials
 from .classify import (
     block_reason_of,
     classify_response,
@@ -50,12 +51,12 @@ from .transport import (
     TransportConfig,
     assert_transport_pinned,
     build_http_options,
+    live_pool_limits,
+    sdk_retry_attempts,
+    verify_descriptor_headroom,
 )
 
 DEFAULT_MODEL = "gemini-2.5-flash"
-
-#: Refresh a token this far before it expires, so no request races the expiry.
-_CREDENTIAL_SKEW_S = 300.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +112,53 @@ NO_THINKING_BASELINE = RequestProfile(
     min_expected_chars=32,
 )
 
+#: The cheapest request that still proves the whole path works. Used by
+#: preflight only -- reasoning off and a tiny cap, so it costs almost nothing.
+_PROBE = RequestProfile(
+    name="preflight_probe",
+    projected_output_tokens=16,
+    thinking_budget=0,
+    output_margin_tokens=16,
+    min_expected_chars=1,
+)
+_PROBE_PROMPT = "Reply with the single word: ready"
+
+
+@dataclass(slots=True)
+class PreflightReport:
+    """What preflight established, and what each step cost.
+
+    The timings matter as much as the pass/fail: ``credentials_ms`` is latency
+    that would otherwise have been charged to the first request of the run and
+    folded into a baseline measurement.
+    """
+
+    project: str | None
+    location: str | None
+    model: str
+    credentials_ms: float = 0.0
+    refresh_ms: float = 0.0
+    probe_ms: float = 0.0
+    probe_disposition: str | None = None
+    pool_limits: tuple[int | None, int | None] = (None, None)
+    sdk_retry_attempts: int | None = None
+    descriptor_warning: str | None = None
+
+    @property
+    def total_ms(self) -> float:
+        return self.credentials_ms + self.refresh_ms + self.probe_ms
+
+    def summary(self) -> str:
+        parts = [
+            f"project={self.project} location={self.location} model={self.model}",
+            f"pool={self.pool_limits} sdk_retry_attempts={self.sdk_retry_attempts}",
+            f"credentials={self.credentials_ms:.0f}ms refresh={self.refresh_ms:.0f}ms "
+            f"probe={self.probe_ms:.0f}ms ({self.probe_disposition or 'skipped'})",
+        ]
+        if self.descriptor_warning:
+            parts.append(f"WARNING: {self.descriptor_warning}")
+        return "\n".join(parts)
+
 
 class Gemini(LLM):
     """Vertex AI adapter for Gemini 2.5 Flash."""
@@ -146,6 +194,8 @@ class Gemini(LLM):
 
         self._credentials = credentials
         self._refresh_lock = asyncio.Lock()
+        #: Populated by :meth:`create`; ``None`` if constructed directly.
+        self.preflight_report: PreflightReport | None = None
 
         if client is not None:
             self._client = client
@@ -158,10 +208,85 @@ class Gemini(LLM):
                 http_options=build_http_options(self.transport),
             )
 
+        #: Whether SDK internals can be inspected. False when a custom client
+        #: is injected, which has no internals of ours to check.
+        self._verify_transport = verify_transport
         if verify_transport:
             # Fail at construction rather than discovering from a capacity
             # number that quietly measured our own connection pool.
             assert_transport_pinned(self._client, self.transport)
+
+    # -- startup ---------------------------------------------------------
+
+    @classmethod
+    async def create(cls, **kwargs: Any) -> "Gemini":
+        """Build a provider that is authenticated and verified before it returns.
+
+        **This is the entry point orchestration should use.** Constructing
+        ``Gemini`` directly leaves credentials to be resolved lazily inside the
+        first request, on the event loop -- which was observed live to cost 22
+        seconds and then fail with a connection reset during the token
+        exchange. Resolving up front means an environment problem surfaces
+        before a batch is queued, and no request's latency secretly includes a
+        token exchange.
+        """
+        credentials = kwargs.pop("credentials", None)
+        probe = kwargs.pop("probe", True)
+        if credentials is None:
+            credentials, discovered_project = await resolve_credentials()
+            kwargs.setdefault("project", discovered_project)
+
+        provider = cls(credentials=credentials, **kwargs)
+        provider.preflight_report = await provider.preflight(probe=probe)
+        return provider
+
+    async def preflight(self, *, probe: bool = True) -> PreflightReport:
+        """Authenticate, verify the transport, and optionally probe the model.
+
+        Safe to call more than once. Every step is one that would otherwise
+        happen implicitly during the run, at a moment when it is both more
+        expensive and harder to attribute.
+        """
+        api_client = getattr(self._client, "_api_client", None)
+        report = PreflightReport(
+            project=getattr(api_client, "project", None),
+            location=getattr(api_client, "location", None),
+            model=self._model,
+        )
+
+        if self._credentials is None:
+            started = perf_counter()
+            self._credentials, _ = await resolve_credentials()
+            report.credentials_ms = (perf_counter() - started) * 1000.0
+
+        if needs_refresh(self._credentials):
+            started = perf_counter()
+            await refresh_credentials(self._credentials)
+            report.refresh_ms = (perf_counter() - started) * 1000.0
+
+        if self._verify_transport:
+            assert_transport_pinned(self._client, self.transport)
+            report.pool_limits = live_pool_limits(self._client)
+            report.sdk_retry_attempts = sdk_retry_attempts(self._client)
+        report.descriptor_warning = verify_descriptor_headroom(self.transport)
+
+        if probe:
+            # One real round trip. Establishes the TLS connection, confirms the
+            # model and region are reachable, and turns "the credentials parsed"
+            # into "the credentials are accepted" -- which are not the same
+            # claim, and only the second one is worth starting a run on.
+            started = perf_counter()
+            result = await self.generate(_PROBE_PROMPT, profile=_PROBE)
+            report.probe_ms = (perf_counter() - started) * 1000.0
+            report.probe_disposition = result.disposition.value
+            if result.fault_type is not None:
+                raise ProviderFault(
+                    f"preflight probe failed: {result.fault_type}: "
+                    f"{result.fault_detail}",
+                    http_status=result.http_status,
+                )
+
+        return report
 
     # -- LLM contract ----------------------------------------------------
 
@@ -329,37 +454,31 @@ class Gemini(LLM):
         )
 
     async def _ensure_credentials(self) -> None:
-        """Refresh credentials off the event loop, at most once concurrently.
+        """Renew an expiring token off the event loop, once per expiry.
+
+        Mid-run top-up only: a long batch outlives its token. Preflight is what
+        establishes credentials in the first place, so by the time this runs
+        there is normally nothing to do and it costs one attribute read.
 
         ``Credentials.refresh`` is a blocking network call. Left on the loop it
         stalls every in-flight request for the duration of a token exchange,
         which presents as an unexplained periodic latency spike rather than as
         anything obviously auth-related. The double-check inside the lock stops
-        a burst of expiring requests from queueing one refresh each.
+        a burst of simultaneously-expiring requests from queueing one exchange
+        each.
         """
-        credentials = self._credentials
-        if credentials is None or not _needs_refresh(credentials):
+        if not needs_refresh(self._credentials):
             return
         async with self._refresh_lock:
-            if not _needs_refresh(credentials):
+            if not needs_refresh(self._credentials):
                 return
-            from google.auth.transport.requests import Request
-
-            await asyncio.to_thread(credentials.refresh, Request())
+            await refresh_credentials(self._credentials)
 
 
-def _needs_refresh(credentials: Any) -> bool:
-    if not getattr(credentials, "valid", False):
-        return True
-    expiry = getattr(credentials, "expiry", None)
-    if expiry is None:
-        return False
-    from datetime import datetime, timezone
-
-    now = datetime.now(timezone.utc)
-    if expiry.tzinfo is None:
-        expiry = expiry.replace(tzinfo=timezone.utc)
-    return (expiry - now).total_seconds() <= _CREDENTIAL_SKEW_S
-
-
-__all__ = ["BRAND_RANKING", "NO_THINKING_BASELINE", "Gemini", "RequestProfile"]
+__all__ = [
+    "BRAND_RANKING",
+    "NO_THINKING_BASELINE",
+    "Gemini",
+    "PreflightReport",
+    "RequestProfile",
+]
