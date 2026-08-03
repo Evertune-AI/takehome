@@ -29,11 +29,11 @@ from __future__ import annotations
 import asyncio
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
 from time import perf_counter
 from typing import Any, Awaitable, Callable, Iterable, Sequence
 
-from config.descriptor import utc_now
-from config.schema import RunConfig
 from llm.dispositions import Disposition
 from llm.result import GenerationResult
 
@@ -43,6 +43,17 @@ from .telemetry import HostTelemetry, TelemetrySummary, percentile
 from .work import WorkItem
 
 ProgressHook = Callable[["ExecutionProgress"], None | Awaitable[None]]
+
+#: Resolves a profile name to the request shaping for it. A callable rather
+#: than a config object so this package stays below ``config`` in the
+#: dependency order: config builds engine objects, never the reverse.
+ProfileResolver = Callable[[str], Any]
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace(
+        "+00:00", "Z"
+    )
 
 
 @dataclass(slots=True)
@@ -202,8 +213,11 @@ class Executor:
         provider: Any,
         regulator: FlowRegulator,
         ledger: Ledger,
-        config: RunConfig,
+        profile_for: ProfileResolver,
         batch_id: str,
+        workers: int = 8,
+        run_dir: str | Path = "runs",
+        resume: bool = True,
         lane_id: int = 0,
         telemetry: HostTelemetry | None = None,
         progress: ProgressHook | None = None,
@@ -213,7 +227,10 @@ class Executor:
         self._provider = provider
         self._regulator = regulator
         self._ledger = ledger
-        self._config = config
+        self._profile_for = profile_for
+        self._workers = max(1, workers)
+        self._run_dir = Path(run_dir)
+        self._resume = resume
         self._batch_id = batch_id
         self._lane_id = lane_id
         self._telemetry = telemetry
@@ -246,7 +263,7 @@ class Executor:
         queue: asyncio.Queue[_Envelope] = asyncio.Queue()
         for item in pending:
             queue.put_nowait(
-                _Envelope(item=item, enqueued_at=perf_counter(), enqueued_wall=utc_now())
+                _Envelope(item=item, enqueued_at=perf_counter(), enqueued_wall=_utc_now())
             )
 
         started = perf_counter()
@@ -260,7 +277,7 @@ class Executor:
 
         workers = [
             asyncio.create_task(self._worker(queue), name=f"worker-{n}")
-            for n in range(self._config.workers)
+            for n in range(self._workers)
         ]
         outcomes: list[Any] = []
         try:
@@ -308,9 +325,9 @@ class Executor:
     # -- internals -------------------------------------------------------
 
     def _filter_completed(self, work: Sequence[WorkItem]) -> list[WorkItem]:
-        if not self._config.resume:
+        if not self._resume:
             return list(work)
-        done = completed_item_ids(self._config.run_dir)
+        done = completed_item_ids(self._run_dir)
         if not done:
             return list(work)
         return [item for item in work if item.item_id not in done]
@@ -333,7 +350,7 @@ class Executor:
         # Time spent queued: the signal that says add workers, as opposed to
         # gate delay, which says raise the budget.
         dispatch_delay_ms = (perf_counter() - envelope.enqueued_at) * 1000.0
-        profile = self._config.profile(item.profile)
+        profile = self._profile_for(item.profile)
 
         # Projection left to the regulator so its rolling p95 is used rather
         # than the configured default, which measurement showed is dominated

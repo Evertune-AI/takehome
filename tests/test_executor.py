@@ -85,7 +85,10 @@ async def run_executor(tmp_path, provider, *, config=None, n=10, **kwargs):
             provider=provider,
             regulator=regulator,
             ledger=ledger,
-            config=config,
+            profile_for=config.profile,
+            workers=config.workers,
+            run_dir=config.run_dir,
+            resume=config.resume,
             batch_id="test-batch",
             **kwargs,
         )
