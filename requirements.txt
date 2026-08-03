@@ -1,3 +1,14 @@
-pytest-asyncio==1.3.0
-together==2.12.0
 google-genai==2.14.0
+together==2.12.0
+
+# httpx is a google-genai dependency, but llm/transport.py and llm/faults.py
+# import it directly to size the connection pool and classify transport
+# errors, so it is declared rather than relied on transitively.
+httpx==0.28.1
+
+# NOTE: aiohttp is deliberately absent. If it becomes importable the SDK
+# switches its async transport and pools without bound, silently changing any
+# measured concurrency ceiling. tests/test_transport.py fails if that happens.
+
+pytest==9.1.1
+pytest-asyncio==1.3.0
