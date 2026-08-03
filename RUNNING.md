@@ -1,0 +1,377 @@
+# Operating the harness
+
+How to run the tests, issue a real batch, and read what comes back.
+
+Commands below assume the virtualenv. On Windows use `.venv/Scripts/python.exe`;
+with the venv activated, or on POSIX, plain `python` works. `python` is used
+throughout for brevity.
+
+---
+
+## 1. Setup
+
+You need the `gcloud` CLI configured against the project, and Application
+Default Credentials.
+
+```bash
+gcloud auth application-default login
+gcloud config set project evertune-tests
+
+python -m pip install -r requirements.txt
+```
+
+Check ADC is working:
+
+```bash
+gcloud auth application-default print-access-token >/dev/null && echo OK
+```
+
+**`aiohttp` must not be installed.** The SDK silently switches transport if it
+is importable, which changes the connection-pool ceiling from 100 to unbounded
+and makes capacity numbers taken before and after incomparable. A contract test
+fails if this happens — see §7.
+
+---
+
+## 2. Running the tests
+
+Everything runs offline. No network, no quota.
+
+```bash
+python -m pytest                    # all of it
+python -m pytest -v                 # one line per test
+python -m pytest -x                 # stop at the first failure
+python -m pytest --lf               # only what failed last time
+python -m pytest -s                 # let print() through
+```
+
+**Narrowing down** — file, class, or a single test:
+
+```bash
+python -m pytest tests/test_regulator.py
+python -m pytest tests/test_regulator.py::TestTokenBudget
+python -m pytest tests/test_regulator.py::TestTokenBudget::test_float_dust_does_not_stall_admission
+python -m pytest -k "clipped or throttle"     # match by name, across all files
+```
+
+Test files mirror source files:
+
+| Test file | Covers |
+|---|---|
+| `test_faults.py` | Vendor-neutral fault taxonomy |
+| `test_gemini_faults.py` | Gemini SDK error mapping |
+| `test_gemini_classify.py` | Reading a Gemini response, dispositions |
+| `test_gemini_transport.py` | Connection pool, SDK contract tests |
+| `test_gemini_auth.py` | Credentials and preflight |
+| `test_gemini_provider.py` | The adapter |
+| `test_retry.py` | Retry policy |
+| `test_regulator.py` | Admission control |
+| `test_ledger.py` | Durable results, resume |
+| `test_telemetry.py` | Host metrics |
+| `test_executor.py` | The worker pool, end to end with a fake provider |
+| `test_config.py` | Config layering, run descriptor |
+| `test_pipeline_run.py` | Work lists, dry-run estimate, CLI |
+
+One test is skipped by design (`psutil` absent), and one `DeprecationWarning`
+comes from the SDK itself, not from this code.
+
+---
+
+## 3. Verifying against Vertex
+
+Four live requests, about a minute, fractions of a cent. Confirms auth works
+and re-establishes the model's behaviour:
+
+```bash
+python scripts/verify_vertex.py
+```
+
+It runs a baseline request, one with a deliberately undersized output cap
+(which should come back `clipped`), the same prompt with the cap sized
+correctly, and one with reasoning disabled.
+
+---
+
+## 4. Running a batch
+
+**Dry run is the default.** Nothing is issued without `--confirm`.
+
+```bash
+python pipeline_run.py --work workloads/geo_sample.jsonl --config config/example.toml
+```
+
+```
+work        workloads/geo_sample.jsonl  (16 items)
+run dir     runs/geo_sample
+resume      True  (skipping 0 already complete)
+provider    gemini-2.5-flash @ us-central1
+workers     8   pool 8
+budget      60,000 output tokens/min, max 8 in flight
+estimate    16 requests, ~13,872 billed output tokens, ~$0.03 (rates unverified)
+
+dry run: nothing issued. Re-run with --confirm to spend quota.
+```
+
+Then issue it:
+
+```bash
+python pipeline_run.py --work workloads/geo_sample.jsonl --config config/example.toml --confirm
+```
+
+### Flags
+
+| Flag | Effect |
+|---|---|
+| `--work PATH` | JSONL work list (required) |
+| `--config PATH` | TOML config file |
+| `--confirm` | Actually issue requests |
+| `--run NAME` | Run directory name (default: work file stem) |
+| `--limit N` | Only the first N items |
+| `--concurrency N` | Max in flight — sets **both** the pool and the regulator |
+| `--token-budget N` | Output tokens per minute |
+| `--workers N` | Worker tasks |
+| `--deadline-s N` | Stop after N seconds |
+| `--no-resume` | Reissue everything, ignoring prior records |
+| `--progress-every N` | Progress line frequency |
+
+Use `--concurrency` rather than setting the pool and regulator separately.
+Setting only one either caps the run below its configured concurrency or lets
+the regulator admit more requests than the pool can carry — and config
+validation rejects the second case.
+
+### Resume
+
+Rerunning the same command resumes. Items already recorded with an outcome that
+cannot change on a reissue are skipped:
+
+| Reissued | Skipped |
+|---|---|
+| `throttled`, `upstream_fault`, `link_fault`, `deadline_exceeded`, `void`, `clipped` | `complete`, `prompt_blocked`, `content_refused`, `malformed_request` |
+
+`clipped` is reissued because it is usually a mis-sized output cap, which is
+fixable. Reissuing a prompt block would buy an identical answer and a second
+bill.
+
+### Interrupting
+
+`Ctrl-C` stops taking new work but lets in-flight requests finish — they are
+already paid for. The run is resumable afterwards.
+
+---
+
+## 5. Writing a workload
+
+JSONL, one object per line. `item_id` and `question` are required; everything
+else is optional and anything unrecognised is carried through into the record
+for analysis to group on.
+
+```json
+{"item_id":"rank-0001","profile":"brand_ranking","template_id":"top5-v1","category":"running shoes","audience":"marathon runners","brands_asked":["Nike","Hoka"],"system_prompt":"You are a market research assistant. Answer concisely.","question":"List the top 5 running shoe brands for marathon runners."}
+```
+
+| Field | Purpose |
+|---|---|
+| `item_id` | Identity. Resume keys on it, so duplicates are rejected |
+| `question` | The prompt |
+| `profile` | Which config profile shapes the request |
+| `system_prompt` | System instruction |
+| `template_id` | Traces a systematic refusal or clipping rate back to a template |
+| `category`, `audience`, `brands_asked` | Domain context, passed through |
+| *anything else* | Carried into the record verbatim |
+
+`workloads/geo_sample.jsonl` is a 16-item real-domain corpus — real brands,
+real categories, three template shapes. **It is a stand-in for the production
+corpus, not a generator.** Use real prompts: reasoning length depends on how
+hard the model finds the question, so invented prompts of the right token
+length still cost and take the wrong amount.
+
+---
+
+## 6. Configuration
+
+Layered, lowest precedence first: dataclass defaults → TOML file →
+environment → CLI flags.
+
+`config/example.toml` ships every default made explicit. Copy and edit it.
+
+```toml
+workers = 8
+run_dir = "runs"
+resume = true
+
+[provider]
+location = "us-central1"
+model = "gemini-2.5-flash"
+max_concurrent = 32        # sizes the HTTP connection pool
+
+[regulator]
+token_budget_per_min = 60_000   # a spend control, not a vendor quota
+max_concurrent = 32
+burst_seconds = 10.0
+
+[profiles.brand_ranking]
+projected_output_tokens = 600
+thinking_budget = 1024     # 0 disables reasoning; omit to let the model choose
+output_margin_tokens = 256
+min_expected_chars = 32    # shorter than this counts as clipped
+temperature = 0.0
+```
+
+Environment variables `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION` and
+`GEMINI_MODEL` override the file.
+
+`max_output_tokens` is derived as `projected + thinking_budget + margin`, not
+set directly. Reasoning and visible output share one allowance, so a cap sized
+to the expected answer alone returns empty HTTP 200s.
+
+---
+
+## 7. Reading the results
+
+```
+runs/<name>/observations-0.jsonl   one JSON object per request
+runs/<name>/run.json               config snapshot, environment, run report
+```
+
+`run.json` embeds the full resolved config, SDK versions, hostname and git
+revision (with `-dirty` if the tree did not match). Results whose configuration
+is unknown cannot be interpreted later, which is exactly when someone asks.
+
+Quick looks:
+
+```bash
+python -c "
+import sys; sys.path.insert(0,'.')
+from engine.ledger import read_run
+from collections import Counter
+recs = list(read_run('runs/geo_sample'))
+print(Counter(r['disposition'] for r in recs))
+print('billed', sum(r['billed_output_tokens'] for r in recs))
+"
+```
+
+Or with DuckDB, straight off the files with no ingest step:
+
+```sql
+SELECT profile,
+       count(*) FILTER (WHERE disposition = 'complete') AS complete,
+       count(*) FILTER (WHERE disposition = 'clipped')  AS clipped,
+       quantile_cont(elapsed_ms, 0.95)                  AS p95
+FROM 'runs/*/observations-*.jsonl'
+GROUP BY profile;
+```
+
+### The run report
+
+```
+attempted     16 (skipped 0)
+dispositions  {'complete': 16}
+completion    100.0%   clipped 0.0%
+duration      15.1s   throughput 1.06 req/s
+tokens        in=459  billed_out=11,643
+latency ms    p50=5739 p95=8784 p99=9120 max=9204
+of which      upstream p95=8784  queue p95=7312  gate p95=1787
+host          loop lag max=14ms  cpu max=2.4  rss max=123MB
+```
+
+**`clipped` is a data-integrity failure, not a warning.** A truncated ranking
+arrives as HTTP 200 and flows into analysis as valid data, skewing mention
+counts in a direction nothing downstream can detect. Any non-zero clipped rate
+means the output cap is wrong for that profile.
+
+---
+
+## 8. Load testing
+
+The point is to find where throughput stops rising, and to know **whose** limit
+you hit. Vary one thing at a time against the same workload:
+
+```bash
+for c in 4 8 16 32 64; do
+  python pipeline_run.py --work workloads/geo_sample.jsonl \
+      --run "sweep-c$c" --concurrency $c --token-budget 10000000 --confirm
+done
+```
+
+The large `--token-budget` takes our own regulator out of the picture so the
+concurrency bound is the only thing under test. Compare across runs.
+
+### Reading the three latency numbers
+
+This split is the whole reason the harness exists. One "latency" number cannot
+tell you which of these you are looking at:
+
+| Signal | Means | What to do |
+|---|---|---|
+| `queue p95` high | Requests waiting for a free worker | Raise `--workers` |
+| `gate p95` high | Our own budget held requests back | Raise `--token-budget` |
+| `upstream p95` high | Vertex genuinely took that long | Accept it, or shorten outputs |
+| `throttle_signals > 0` | Vertex refused us | You have found the vendor's limit |
+| `loop lag max` high | **This process** was the constraint | More processes, or less work per process |
+
+A capacity number taken while `loop lag` was high describes this machine, not
+Vertex.
+
+### What a healthy baseline looks like
+
+From the 16-item run above, at concurrency 8:
+
+- 100% completion, zero clipping, **zero throttles**
+- 1.06 req/s — this was our own 60k tokens/min budget, not a Vertex limit
+- Host idle: 14ms loop lag, 2.4% CPU, 123MB RSS
+- Reasoning was **78% of billed output** (2,548 visible vs 9,095 reasoning)
+- Billed output varied 282 → 1,069 tokens on near-identical prompts
+
+That last point matters: output length varies nearly 4× because *reasoning*
+varies, and reasoning depends on how hard the model finds the question. It
+cannot be predicted from the answer length you asked for.
+
+### Known limits of the measurement
+
+- **Telemetry is starved by the condition it measures.** A saturated loop
+  cannot schedule the sampler, so a degraded run produces *fewer* samples than
+  a healthy one. Peaks survive; duty cycle does not. A low sample count over a
+  long run is itself a symptom.
+- **There is no per-project quota on this model.** Capacity comes from a shared
+  regional pool, so a ceiling measured once is a sample, not a constant. Repeat
+  across times of day before quoting a number.
+- **Prices in the dry-run estimate are unverified** against an invoice. Token
+  counts in the records are exact; the dollar figure is indicative.
+
+---
+
+## 9. Troubleshooting
+
+**`PERMISSION_DENIED ... serviceusage.services.use`**
+The account lacks `roles/serviceusage.serviceUsageConsumer`. Only affects quota
+inspection (`gcloud alpha quotas info list`) and setting an ADC quota project.
+Vertex calls still work. `gcloud alpha services quota list` uses a different
+path and does work.
+
+**`Your application has authenticated ... without a quota project`**
+Cosmetic; requests succeed. Fixing it needs the permission above.
+
+**`TransportPinningError: SDK selected the aiohttp transport`**
+`aiohttp` has become importable, so the SDK switched transport and pools
+without bound. Uninstall it, or pin it deliberately and re-derive every
+capacity number — figures from before and after are not comparable.
+
+**`TransportPinningError: connection pool allows N but concurrency is M`**
+The pool would cap the run below its configured concurrency, so the ceiling
+measured would be ours. Use `--concurrency`, which sets both.
+
+**`ValueError: regulator.max_concurrent (X) exceeds provider.max_concurrent (Y)`**
+Same problem caught at config load. Use `--concurrency`.
+
+**Run says "nothing to do: every item is already complete"**
+Resume is working. Use `--no-resume`, a different `--run` name, or delete the
+run directory.
+
+**High `clipped` rate**
+The output cap is too small for the reasoning that profile provokes. Raise
+`projected_output_tokens` or `output_margin_tokens`. Do not raise
+`min_expected_chars` to hide it.
+
+**A request took 20+ seconds on the first call of a run**
+Should no longer happen — preflight resolves credentials before the run starts.
+If it does, check the `preflight:` line in the output for where the time went.
