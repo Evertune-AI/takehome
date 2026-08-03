@@ -1,10 +1,13 @@
-"""Fault classification.
+"""The vendor-neutral fault taxonomy.
 
-The mapping is status-code-based because the SDK gives us nothing richer: one
-``APIError`` type carrying a ``.code``. The distinction these tests protect is
-between faults worth repeating and faults that will fail identically forever --
-getting it wrong in the permissive direction produces a retry storm against
-requests that cannot succeed.
+Nothing here knows about a specific vendor -- the Gemini ``APIError`` mapping
+lives in ``test_gemini_faults.py``. What is shared is what HTTP itself defines:
+a status code means the same thing whoever returned it, and so does
+``Retry-After``.
+
+The distinction these tests protect is between faults worth repeating and
+faults that will fail identically forever. Getting it wrong in the permissive
+direction produces a retry storm against requests that cannot succeed.
 """
 
 from __future__ import annotations
@@ -15,7 +18,6 @@ from email.utils import format_datetime
 
 import httpx
 import pytest
-from google.genai import errors as genai_errors
 
 from llm.faults import (
     CredentialFault,
@@ -64,20 +66,6 @@ def test_unmappable_status_is_terminal_and_not_retried():
     assert fault.retryable is False
 
 
-def test_api_error_classified_by_code():
-    error = genai_errors.APIError(429, {"error": {"message": "quota"}})
-    fault = classify_exception(error)
-    assert isinstance(fault, ThrottleFault)
-    assert fault.http_status == 429
-
-
-def test_api_error_retry_after_header_is_parsed():
-    response = httpx.Response(429, headers={"Retry-After": "7"})
-    error = genai_errors.APIError(429, {"error": {"message": "slow down"}}, response)
-    fault = classify_exception(error)
-    assert fault.retry_after_s == pytest.approx(7.0)
-
-
 @pytest.mark.parametrize(
     "exc",
     [
@@ -95,6 +83,7 @@ def test_transport_level_failures_are_retryable(exc):
 
 
 def test_unknown_exception_is_terminal():
+    # Not retryable: an unknown failure is not known to be safe to repeat.
     fault = classify_exception(ValueError("who knows"))
     assert isinstance(fault, TerminalFault)
     assert fault.retryable is False
@@ -105,8 +94,19 @@ def test_already_classified_faults_pass_through_unchanged():
     assert classify_exception(original) is original
 
 
+def test_module_imports_no_vendor_sdk():
+    """The taxonomy must stay usable by a vendor we have not written yet."""
+    import inspect
+
+    import llm.faults
+
+    source = inspect.getsource(llm.faults)
+    assert "google" not in source
+    assert "genai" not in source
+
+
 class TestRetryAfter:
-    """``Retry-After`` absence is the expected case, not an error path."""
+    """``Retry-After`` absence is an expected case, not an error path."""
 
     def test_absent_header_returns_none(self):
         assert parse_retry_after({}) is None

@@ -1,4 +1,4 @@
-"""Disposition classification.
+"""Reading a Gemini response.
 
 The failure this module exists to prevent: **Gemini returns HTTP 200 for
 content refusal, recitation blocking, and truncation.** Anything keying on HTTP
@@ -6,6 +6,10 @@ status records all three as successes, and empty or partial text reaches
 analysis as valid data. For GEO a truncated ranking is worse than an outright
 failure -- it skews mention counts in a direction nothing downstream can
 detect.
+
+The shared vocabulary these map onto, and the fault-to-disposition mapping, are
+tested in ``test_dispositions_common`` at the bottom of this file only where
+they interact; the vocabulary itself carries no vendor knowledge.
 """
 
 from __future__ import annotations
@@ -13,13 +17,7 @@ from __future__ import annotations
 import pytest
 from google.genai import types
 
-from llm.dispositions import (
-    UNUSABLE,
-    Disposition,
-    classify_response,
-    disposition_for_fault,
-    visible_text,
-)
+from llm.dispositions import UNUSABLE, Disposition, disposition_for_fault
 from llm.faults import (
     CredentialFault,
     DeadlineExceededFault,
@@ -29,6 +27,7 @@ from llm.faults import (
     TransportFault,
     UpstreamFault,
 )
+from llm.gemini.classify import classify_response, usage_from_response, visible_text
 
 from conftest import make_response
 

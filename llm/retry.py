@@ -91,11 +91,16 @@ class RetryPolicy:
         self,
         operation: Callable[[], Awaitable[T]],
         *,
+        classify: Callable[[BaseException], ProviderFault] = classify_exception,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
         rng: random.Random | None = None,
     ) -> RetryOutcome[T]:
         """Invoke ``operation`` until it succeeds or the budget runs out.
+
+        ``classify`` is injected so this module stays vendor-neutral: the
+        default understands transport failures and timeouts, and each adapter
+        passes one that understands its own SDK's errors first.
 
         ``sleep``, ``clock`` and ``rng`` are injectable so tests can exercise
         backoff and deadline behaviour without real time passing -- a retry
@@ -116,7 +121,7 @@ class RetryPolicy:
             try:
                 value = await operation()
             except Exception as exc:  # CancelledError is BaseException; let it fly
-                fault = classify_exception(exc)
+                fault = classify(exc)
                 faults.append(fault)
 
                 if not fault.retryable or attempt >= self.max_attempts:

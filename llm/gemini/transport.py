@@ -9,7 +9,7 @@ it goes wrong is silent. Verified against ``google-genai==2.14.0``:
   ``TCPConnector(limit=0)``, unbounded. ``httpx.AsyncClient`` defaults to
   ``max_connections=100, max_keepalive_connections=20``.
 * ``aiohttp`` is not currently installed, so we are on the httpx path and
-  capped at 100 concurrent requests regardless of what the governor permits.
+  capped at 100 concurrent requests regardless of what the regulator permits.
 
 Two consequences drive everything in this module. A concurrency sweep above 100
 on the default configuration measures our own pool rather than the vendor, and
@@ -169,7 +169,7 @@ def assert_transport_pinned(client: Any, config: TransportConfig) -> None:
                 "The pool would cap the run below its configured concurrency, "
                 "so the ceiling measured would be ours, not the vendor's."
                 if max_connections < config.max_concurrent
-                else "Pool and governor disagree; one of them is not being "
+                else "Pool and regulator disagree; one of them is not being "
                 "configured from the run config."
             )
         )

@@ -1,14 +1,12 @@
 """Vendor-neutral fault taxonomy.
 
-Engine code branches on these types, never on vendor exception classes.
+Engine code branches on these types, never on vendor exception classes. Nothing
+in this module imports a vendor SDK -- the mapping from a specific vendor's
+exceptions lives beside that vendor's adapter (see ``llm/gemini/faults.py``),
+so adding a second vendor cannot require editing this file.
 
-The Gemini mapping is status-code-based by necessity rather than by choice: the
-SDK's error surface is a single ``APIError`` carrying a ``.code``, specialised
-only into ``ClientError`` (4xx) and ``ServerError`` (5xx). There is no typed
-"rate limited" exception to catch, so the distinction between a throttle we
-should back off from and a malformed request that will fail identically forever
-lives in the status code alone. Getting that mapping wrong in the permissive
-direction produces a retry storm against requests that cannot succeed.
+What is shared here is what HTTP itself defines: a status code means the same
+thing whoever returned it, and so does ``Retry-After``.
 """
 
 from __future__ import annotations
@@ -19,11 +17,6 @@ from datetime import datetime, timezone
 from typing import Any, ClassVar, Mapping
 
 import httpx
-
-try:  # pragma: no cover - exercised implicitly by the Gemini adapter
-    from google.genai import errors as genai_errors
-except ImportError:  # pragma: no cover
-    genai_errors = None  # type: ignore[assignment]
 
 
 class ProviderFault(Exception):
@@ -131,9 +124,9 @@ def parse_retry_after(headers: Mapping[str, Any] | None) -> float | None:
     """Return ``Retry-After`` in seconds, or ``None`` if absent or unparseable.
 
     Accepts both forms the RFC allows: delta-seconds and an HTTP-date. Whether
-    this vendor sends the header on throttle responses is unverified
-    (DESIGN.md appendix A), so every caller must behave correctly when it is
-    absent -- this returning ``None`` is the expected case, not an error path.
+    a given vendor sends the header on throttle responses is not something we
+    can assume, so every caller must behave correctly when it is absent --
+    this returning ``None`` is an expected case, not an error path.
     """
     if not headers:
         return None
@@ -162,11 +155,6 @@ def parse_retry_after(headers: Mapping[str, Any] | None) -> float | None:
     return max(0.0, (when - datetime.now(timezone.utc)).total_seconds())
 
 
-def _headers_of(exc: Any) -> Mapping[str, Any] | None:
-    response = getattr(exc, "response", None)
-    return getattr(response, "headers", None)
-
-
 def fault_for_status(
     status: int,
     message: str,
@@ -193,26 +181,14 @@ def fault_for_status(
 
 
 def classify_exception(exc: BaseException) -> ProviderFault:
-    """Map any exception raised by the vendor SDK onto the taxonomy.
+    """Classify an exception with no vendor-specific knowledge.
 
-    Already-classified faults pass through untouched so that this is safe to
-    apply at more than one layer.
+    Handles the layers every HTTP client shares: already-classified faults,
+    transport errors, and timeouts. Vendor adapters wrap this with their own
+    SDK's error types first -- see ``llm.gemini.faults.classify_exception``.
     """
     if isinstance(exc, ProviderFault):
         return exc
-
-    if genai_errors is not None and isinstance(exc, genai_errors.APIError):
-        status = getattr(exc, "code", None)
-        detail = getattr(exc, "status", None)
-        retry_after = parse_retry_after(_headers_of(exc))
-        if isinstance(status, int):
-            return fault_for_status(
-                status,
-                str(exc),
-                retry_after_s=retry_after,
-                detail=str(detail) if detail else None,
-            )
-        return TerminalFault(str(exc), detail=str(detail) if detail else None)
 
     if isinstance(exc, (httpx.TimeoutException, httpx.TransportError)):
         return TransportFault(f"{type(exc).__name__}: {exc}")
@@ -227,14 +203,14 @@ def classify_exception(exc: BaseException) -> ProviderFault:
 
 
 __all__ = [
-    "ProviderFault",
-    "ThrottleFault",
-    "UpstreamFault",
-    "TransportFault",
     "CredentialFault",
-    "MalformedRequestFault",
     "DeadlineExceededFault",
+    "MalformedRequestFault",
+    "ProviderFault",
     "TerminalFault",
+    "ThrottleFault",
+    "TransportFault",
+    "UpstreamFault",
     "classify_exception",
     "fault_for_status",
     "parse_retry_after",

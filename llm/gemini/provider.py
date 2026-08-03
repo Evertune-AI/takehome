@@ -2,7 +2,7 @@
 
 Implements two interfaces deliberately. :meth:`Gemini.generate` returns the
 full :class:`~llm.result.GenerationResult` the pipeline codes against.
-:meth:`Gemini.ask_generic_question` satisfies the existing :class:`~llm.llm.LLM`
+:meth:`Gemini.ask_generic_question` satisfies the existing :class:`~llm.base.LLM`
 contract, and is a lossy projection of the same call -- lossy in ways that are
 documented on the method rather than hidden, because ``SimpleResponse`` cannot
 represent either a split token count or an HTTP 200 that is not an answer.
@@ -32,16 +32,20 @@ from typing import Any, Sequence
 from google import genai
 from google.genai import types
 
-from .dispositions import (
-    Disposition,
+from ..base import LLM
+from ..dispositions import Disposition, disposition_for_fault
+from ..faults import ProviderFault
+from ..result import GenerationResult
+from ..retry import RetryPolicy
+from .classify import (
+    block_reason_of,
     classify_response,
-    disposition_for_fault,
+    finish_reason_of,
+    traffic_type_of,
+    usage_from_response,
     visible_text,
 )
-from .faults import ProviderFault, classify_exception
-from .llm import LLM
-from .result import GenerationResult, TokenUsage
-from .retry import RetryPolicy
+from .faults import classify_exception
 from .transport import (
     TransportConfig,
     assert_transport_pinned,
@@ -246,36 +250,32 @@ class Gemini(LLM):
                 timing["upstream_ms"] = (perf_counter() - call_started) * 1000.0
 
         try:
-            outcome = await self._retry.run(attempt)
+            outcome = await self._retry.run(attempt, classify=classify_exception)
         except ProviderFault as fault:
-            return self._result_for_fault(fault, timing, started, profile)
+            return self._result_for_fault(fault, timing, started)
         except Exception as exc:  # defensive: classification is total
-            return self._result_for_fault(
-                classify_exception(exc), timing, started, profile
-            )
+            return self._result_for_fault(classify_exception(exc), timing, started)
 
         decode_started = perf_counter()
         response = outcome.value
         disposition, detail = classify_response(
             response, min_expected_chars=profile.min_expected_chars
         )
-        usage = TokenUsage.from_usage_metadata(
-            getattr(response, "usage_metadata", None)
-        )
+        usage = usage_from_response(response)
         text = visible_text(response)
         decode_ms = (perf_counter() - decode_started) * 1000.0
 
         return GenerationResult(
             disposition=disposition,
             answer=text if disposition is Disposition.COMPLETE else (text or None),
-            finish_reason=_finish_reason_of(response),
-            block_reason=_block_reason_of(response),
+            finish_reason=finish_reason_of(response),
+            block_reason=block_reason_of(response),
             fault_type=None,
             fault_detail=detail,
             http_status=200,
             model=self._model,
             model_version=getattr(response, "model_version", None),
-            traffic_type=_traffic_type_of(response),
+            traffic_type=traffic_type_of(response),
             usage=usage,
             attempts=outcome.attempts,
             upstream_ms=timing["upstream_ms"],
@@ -315,7 +315,6 @@ class Gemini(LLM):
         fault: ProviderFault,
         timing: dict[str, float],
         started: float,
-        profile: RequestProfile,
     ) -> GenerationResult:
         return GenerationResult(
             disposition=disposition_for_fault(fault),
@@ -361,26 +360,6 @@ def _needs_refresh(credentials: Any) -> bool:
     if expiry.tzinfo is None:
         expiry = expiry.replace(tzinfo=timezone.utc)
     return (expiry - now).total_seconds() <= _CREDENTIAL_SKEW_S
-
-
-def _finish_reason_of(response: Any) -> str | None:
-    candidates = getattr(response, "candidates", None) or []
-    if not candidates:
-        return None
-    reason = getattr(candidates[0], "finish_reason", None)
-    return None if reason is None else getattr(reason, "name", str(reason))
-
-
-def _block_reason_of(response: Any) -> str | None:
-    feedback = getattr(response, "prompt_feedback", None)
-    reason = getattr(feedback, "block_reason", None)
-    return None if reason is None else getattr(reason, "name", str(reason))
-
-
-def _traffic_type_of(response: Any) -> str | None:
-    usage = getattr(response, "usage_metadata", None)
-    traffic = getattr(usage, "traffic_type", None)
-    return None if traffic is None else getattr(traffic, "name", str(traffic))
 
 
 __all__ = ["BRAND_RANKING", "NO_THINKING_BASELINE", "Gemini", "RequestProfile"]

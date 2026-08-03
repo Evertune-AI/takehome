@@ -49,25 +49,6 @@ class TokenUsage:
     def total_tokens(self) -> int:
         return self.input_tokens + self.billed_output_tokens
 
-    @classmethod
-    def from_usage_metadata(cls, usage: Any) -> "TokenUsage":
-        """Read the SDK's ``usage_metadata``, tolerating absent fields.
-
-        Every count is optional in the response and several are ``None`` on
-        error paths, so each is coerced rather than assumed.
-        """
-
-        def count(name: str) -> int:
-            value = getattr(usage, name, None) if usage is not None else None
-            return int(value) if isinstance(value, (int, float)) else 0
-
-        return cls(
-            input_tokens=count("prompt_token_count"),
-            cached_input_tokens=count("cached_content_token_count"),
-            visible_output_tokens=count("candidates_token_count"),
-            hidden_output_tokens=count("thoughts_token_count"),
-        )
-
 
 @dataclass(slots=True)
 class GenerationResult:

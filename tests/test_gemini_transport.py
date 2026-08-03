@@ -20,7 +20,7 @@ import pytest
 from google import genai
 from google.genai import types
 
-from llm.transport import (
+from llm.gemini.transport import (
     HTTPX_DEFAULT_MAX_CONNECTIONS,
     HTTPX_DEFAULT_MAX_KEEPALIVE,
     TransportConfig,

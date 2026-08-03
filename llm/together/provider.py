@@ -2,7 +2,7 @@ import os
 from together import AsyncTogether
 from together.types.chat.completion_create_params import MessageChatCompletionUserMessageParam, MessageChatCompletionSystemMessageParam
 
-from llm import LLM
+from ..base import LLM
 
 class Together(LLM):
     def __init__(self):
