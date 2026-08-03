@@ -1,5 +1,6 @@
 """Execution engine.
 
+``executor``   the single path every request takes
 ``regulator``  admission control: when a request may go out
 ``ledger``     durable results: append-only JSONL, one file per worker
 ``telemetry``  is the ceiling theirs or ours
@@ -17,6 +18,12 @@ from .ledger import (
     ledger_paths,
     read_records,
     read_run,
+)
+from .executor import (
+    ExecutionProgress,
+    ExecutionReport,
+    Executor,
+    LatencySummary,
 )
 from .regulator import (
     FixedRegulator,
@@ -50,6 +57,11 @@ __all__ = [
     "ledger_paths",
     "read_records",
     "read_run",
+    # executor
+    "ExecutionProgress",
+    "ExecutionReport",
+    "Executor",
+    "LatencySummary",
     # telemetry
     "HostTelemetry",
     "Sample",

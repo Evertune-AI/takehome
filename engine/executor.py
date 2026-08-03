@@ -1,0 +1,435 @@
+"""The execution engine.
+
+The single path every request takes, in production and under load alike. That
+sameness is the point: a load test against a separate code path measures
+something we do not ship, and the class of bug it misses is exactly the class
+that matters -- a connection pool sized differently, a retry policy that is not
+the real one, an error counted differently. Only the work source and the
+recording differ between a production batch and a calibration run.
+
+Per request the engine does five things, in this order, and the order is load
+bearing:
+
+1. Take it off the queue, recording how long it waited there.
+2. Ask the regulator for a permit, recording how long *that* took separately.
+3. Issue the request through the provider, which handles retry and
+   classification.
+4. Settle the permit against what was actually billed, whatever happened.
+5. Write a record -- for failures too.
+
+Steps 1 and 2 are separated on purpose. Queue delay means we do not have
+enough workers; gate delay means our own budget held the request back; upstream
+time is the vendor. Collapse them into one "latency" number and no capacity
+conclusion drawn from it can be trusted, because the remedy for each is
+different and the number cannot tell you which you need.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections import Counter
+from dataclasses import dataclass, field
+from time import perf_counter
+from typing import Any, Awaitable, Callable, Iterable, Sequence
+
+from config.descriptor import utc_now
+from config.schema import RunConfig
+from llm.dispositions import Disposition
+from llm.result import GenerationResult
+
+from .ledger import Ledger, build_record, completed_item_ids
+from .regulator import FlowRegulator
+from .telemetry import HostTelemetry, TelemetrySummary, percentile
+from .work import WorkItem
+
+ProgressHook = Callable[["ExecutionProgress"], None | Awaitable[None]]
+
+
+@dataclass(slots=True)
+class ExecutionProgress:
+    """Snapshot handed to the progress hook."""
+
+    attempted: int
+    total: int
+    dispositions: Counter
+
+    @property
+    def remaining(self) -> int:
+        return max(0, self.total - self.attempted)
+
+
+@dataclass(slots=True)
+class LatencySummary:
+    """Where the time went, split by cause rather than lumped together."""
+
+    count: int = 0
+    elapsed_p50: float = 0.0
+    elapsed_p95: float = 0.0
+    elapsed_p99: float = 0.0
+    elapsed_max: float = 0.0
+    upstream_p50: float = 0.0
+    upstream_p95: float = 0.0
+    dispatch_p95: float = 0.0
+    gate_p95: float = 0.0
+
+    @classmethod
+    def of(
+        cls,
+        elapsed: list[float],
+        upstream: list[float],
+        dispatch: list[float],
+        gate: list[float],
+    ) -> "LatencySummary":
+        if not elapsed:
+            return cls()
+        return cls(
+            count=len(elapsed),
+            elapsed_p50=percentile(elapsed, 0.50),
+            elapsed_p95=percentile(elapsed, 0.95),
+            elapsed_p99=percentile(elapsed, 0.99),
+            elapsed_max=max(elapsed),
+            upstream_p50=percentile(upstream, 0.50),
+            upstream_p95=percentile(upstream, 0.95),
+            dispatch_p95=percentile(dispatch, 0.95),
+            gate_p95=percentile(gate, 0.95),
+        )
+
+    def as_record(self) -> dict[str, Any]:
+        # asdict, not __dict__: this is a slots dataclass and has no __dict__.
+        from dataclasses import asdict
+
+        return {
+            key: round(value, 3) if isinstance(value, float) else value
+            for key, value in asdict(self).items()
+        }
+
+
+@dataclass(slots=True)
+class ExecutionReport:
+    """What a run did."""
+
+    batch_id: str
+    items_total: int = 0
+    items_skipped: int = 0
+    items_attempted: int = 0
+    dispositions: Counter = field(default_factory=Counter)
+    input_tokens: int = 0
+    billed_output_tokens: int = 0
+    cached_input_tokens: int = 0
+    retried: int = 0
+    duration_s: float = 0.0
+    latency: LatencySummary = field(default_factory=LatencySummary)
+    telemetry: TelemetrySummary | None = None
+    regulator: dict[str, Any] = field(default_factory=dict)
+    stopped_early: bool = False
+
+    @property
+    def completed(self) -> int:
+        return self.dispositions.get(Disposition.COMPLETE.value, 0)
+
+    @property
+    def completion_rate(self) -> float:
+        """Share of *attempted* work that produced a usable answer.
+
+        Attempted, not total, so a resumed run is not flattered by the
+        successes an earlier run already banked.
+        """
+        if not self.items_attempted:
+            return 0.0
+        return self.completed / self.items_attempted
+
+    @property
+    def throughput_rps(self) -> float:
+        if self.duration_s <= 0:
+            return 0.0
+        return self.items_attempted / self.duration_s
+
+    @property
+    def clipped_rate(self) -> float:
+        """Truncated answers as a share of attempts.
+
+        Tracked in its own right because a clipped ranking is not a failure
+        that announces itself -- it arrives as HTTP 200 and flows into
+        analysis as valid data.
+        """
+        if not self.items_attempted:
+            return 0.0
+        return self.dispositions.get(Disposition.CLIPPED.value, 0) / self.items_attempted
+
+    def as_record(self) -> dict[str, Any]:
+        return {
+            "batch_id": self.batch_id,
+            "items_total": self.items_total,
+            "items_skipped": self.items_skipped,
+            "items_attempted": self.items_attempted,
+            "dispositions": dict(self.dispositions),
+            "completion_rate": round(self.completion_rate, 6),
+            "clipped_rate": round(self.clipped_rate, 6),
+            "throughput_rps": round(self.throughput_rps, 4),
+            "duration_s": round(self.duration_s, 3),
+            "input_tokens": self.input_tokens,
+            "billed_output_tokens": self.billed_output_tokens,
+            "cached_input_tokens": self.cached_input_tokens,
+            "retried": self.retried,
+            "latency_ms": self.latency.as_record(),
+            "telemetry": self.telemetry.as_record() if self.telemetry else None,
+            "regulator": self.regulator,
+            "stopped_early": self.stopped_early,
+        }
+
+
+@dataclass(slots=True)
+class _Envelope:
+    """A queued item plus when it was queued."""
+
+    item: WorkItem
+    enqueued_at: float
+    enqueued_wall: str
+
+
+class Executor:
+    """Saturating worker pool over a fixed work list.
+
+    ``workers`` async tasks each pull from one queue until it is empty. A
+    shared queue rather than static per-worker shards because per-request
+    latency varies from under a second to tens of seconds, and static sharding
+    leaves workers idle holding an unlucky slice while others still have work.
+    """
+
+    def __init__(
+        self,
+        *,
+        provider: Any,
+        regulator: FlowRegulator,
+        ledger: Ledger,
+        config: RunConfig,
+        batch_id: str,
+        lane_id: int = 0,
+        telemetry: HostTelemetry | None = None,
+        progress: ProgressHook | None = None,
+        progress_every: int = 25,
+        deadline_s: float | None = None,
+    ) -> None:
+        self._provider = provider
+        self._regulator = regulator
+        self._ledger = ledger
+        self._config = config
+        self._batch_id = batch_id
+        self._lane_id = lane_id
+        self._telemetry = telemetry
+        self._progress = progress
+        self._progress_every = max(1, progress_every)
+        self._deadline_s = deadline_s
+
+        self._stop = asyncio.Event()
+        self._report = ExecutionReport(batch_id=batch_id)
+        self._elapsed: list[float] = []
+        self._upstream: list[float] = []
+        self._dispatch: list[float] = []
+        self._gate: list[float] = []
+
+    @property
+    def report(self) -> ExecutionReport:
+        return self._report
+
+    def stop(self) -> None:
+        """Ask workers to finish the request in hand and then stop."""
+        self._stop.set()
+
+    async def run(self, items: Iterable[WorkItem]) -> ExecutionReport:
+        work = list(items)
+        self._report.items_total = len(work)
+
+        pending = self._filter_completed(work)
+        self._report.items_skipped = len(work) - len(pending)
+
+        queue: asyncio.Queue[_Envelope] = asyncio.Queue()
+        for item in pending:
+            queue.put_nowait(
+                _Envelope(item=item, enqueued_at=perf_counter(), enqueued_wall=utc_now())
+            )
+
+        started = perf_counter()
+        deadline_task = (
+            asyncio.create_task(self._enforce_deadline(), name="deadline")
+            if self._deadline_s
+            else None
+        )
+        if self._telemetry is not None:
+            await self._telemetry.start()
+
+        workers = [
+            asyncio.create_task(self._worker(queue), name=f"worker-{n}")
+            for n in range(self._config.workers)
+        ]
+        outcomes: list[Any] = []
+        try:
+            # return_exceptions so every worker is settled before cleanup runs.
+            # The default would propagate the first failure while its siblings
+            # were still mid-request, and the ledger would then be closed out
+            # from under them -- turning one provider bug into a handful of
+            # lost records and an unraisable exception per orphan task.
+            outcomes = await asyncio.gather(*workers, return_exceptions=True)
+        except asyncio.CancelledError:
+            # Ctrl-C, or an outer timeout. Stop taking new work, but let the
+            # ledger finish writing what has already been paid for.
+            self._stop.set()
+            for worker in workers:
+                worker.cancel()
+            await asyncio.gather(*workers, return_exceptions=True)
+            self._report.stopped_early = True
+            raise
+        finally:
+            if deadline_task is not None:
+                deadline_task.cancel()
+            if self._telemetry is not None:
+                await self._telemetry.stop()
+                self._report.telemetry = self._telemetry.summary()
+            self._report.duration_s = perf_counter() - started
+            self._report.latency = LatencySummary.of(
+                self._elapsed, self._upstream, self._dispatch, self._gate
+            )
+            self._report.regulator = _regulator_stats(self._regulator)
+            # Everything issued must be on disk before the report is believed.
+            await self._ledger.drain()
+
+        # Surface a worker failure only after every sibling has settled and
+        # the records they produced are safely written.
+        for outcome in outcomes:
+            if isinstance(outcome, BaseException) and not isinstance(
+                outcome, asyncio.CancelledError
+            ):
+                raise outcome
+
+        if self._stop.is_set():
+            self._report.stopped_early = True
+        return self._report
+
+    # -- internals -------------------------------------------------------
+
+    def _filter_completed(self, work: Sequence[WorkItem]) -> list[WorkItem]:
+        if not self._config.resume:
+            return list(work)
+        done = completed_item_ids(self._config.run_dir)
+        if not done:
+            return list(work)
+        return [item for item in work if item.item_id not in done]
+
+    async def _enforce_deadline(self) -> None:
+        assert self._deadline_s is not None
+        await asyncio.sleep(self._deadline_s)
+        self._stop.set()
+
+    async def _worker(self, queue: asyncio.Queue[_Envelope]) -> None:
+        while not self._stop.is_set():
+            try:
+                envelope = queue.get_nowait()
+            except asyncio.QueueEmpty:
+                return
+            await self._process(envelope)
+
+    async def _process(self, envelope: _Envelope) -> None:
+        item = envelope.item
+        # Time spent queued: the signal that says add workers, as opposed to
+        # gate delay, which says raise the budget.
+        dispatch_delay_ms = (perf_counter() - envelope.enqueued_at) * 1000.0
+        profile = self._config.profile(item.profile)
+
+        # Projection left to the regulator so its rolling p95 is used rather
+        # than the configured default, which measurement showed is dominated
+        # by reasoning and therefore not well predicted by the answer length.
+        permit = await self._regulator.reserve(item.profile)
+        result: GenerationResult | None = None
+        try:
+            result = await self._provider.generate(
+                item.question,
+                system_prompt=item.system_prompt,
+                profile=profile,
+            )
+        finally:
+            # In a finally so a cancellation cannot leak the concurrency slot
+            # and shrink the pool for the rest of the run.
+            self._regulator.settle(
+                permit, result.usage.billed_output_tokens if result else 0
+            )
+
+        if result.disposition is Disposition.THROTTLED:
+            # Reported explicitly: retries inside the provider have already
+            # absorbed the individual 429s, so nothing observable reaches the
+            # regulator by the time the request resolves.
+            self._regulator.on_throttle()
+
+        await self._record(item, result, envelope, dispatch_delay_ms, permit.gate_delay_ms)
+
+    async def _record(
+        self,
+        item: WorkItem,
+        result: GenerationResult,
+        envelope: _Envelope,
+        dispatch_delay_ms: float,
+        gate_delay_ms: float,
+    ) -> None:
+        await self._ledger.write(
+            build_record(
+                item,
+                result,
+                batch_id=self._batch_id,
+                lane_id=self._lane_id,
+                enqueued_at=envelope.enqueued_wall,
+                dispatch_delay_ms=dispatch_delay_ms,
+                gate_delay_ms=gate_delay_ms,
+            )
+        )
+
+        report = self._report
+        report.items_attempted += 1
+        report.dispositions[result.disposition.value] += 1
+        report.input_tokens += result.usage.input_tokens
+        report.billed_output_tokens += result.usage.billed_output_tokens
+        report.cached_input_tokens += result.usage.cached_input_tokens
+        if result.attempts > 1:
+            report.retried += 1
+
+        self._elapsed.append(result.elapsed_ms)
+        self._upstream.append(result.upstream_ms)
+        self._dispatch.append(dispatch_delay_ms)
+        self._gate.append(gate_delay_ms)
+
+        if self._progress and report.items_attempted % self._progress_every == 0:
+            await self._emit_progress()
+
+    async def _emit_progress(self) -> None:
+        if self._progress is None:
+            return
+        snapshot = ExecutionProgress(
+            attempted=self._report.items_attempted,
+            total=self._report.items_total - self._report.items_skipped,
+            dispositions=Counter(self._report.dispositions),
+        )
+        outcome = self._progress(snapshot)
+        if asyncio.iscoroutine(outcome):
+            await outcome
+
+
+def _regulator_stats(regulator: FlowRegulator) -> dict[str, Any]:
+    stats = getattr(regulator, "stats", None)
+    if stats is None:
+        return {}
+    return {
+        "issued": stats.issued,
+        "settled": stats.settled,
+        "throttle_signals": stats.throttle_signals,
+        "projected_tokens": stats.projected_tokens,
+        "actual_tokens": stats.actual_tokens,
+        "projection_error": round(stats.projection_error, 4),
+        "mean_gate_delay_ms": round(stats.mean_gate_delay_ms, 3),
+        "max_gate_delay_ms": round(stats.max_gate_delay_ms, 3),
+    }
+
+
+__all__ = [
+    "ExecutionProgress",
+    "ExecutionReport",
+    "Executor",
+    "LatencySummary",
+]

@@ -113,7 +113,7 @@ def descriptor_limit() -> int | None:
     return None if soft == resource.RLIM_INFINITY else soft
 
 
-def _percentile(values: list[float], q: float) -> float:
+def percentile(values: list[float], q: float) -> float:
     if not values:
         return 0.0
     ordered = sorted(values)
@@ -221,7 +221,7 @@ class HostTelemetry:
 
         lags = [s.loop_lag_ms for s in self.samples]
         summary.loop_lag_ms_mean = fmean(lags)
-        summary.loop_lag_ms_p95 = _percentile(lags, 0.95)
+        summary.loop_lag_ms_p95 = percentile(lags, 0.95)
         summary.loop_lag_ms_max = max(lags)
         summary.active_tasks_max = max(s.active_tasks for s in self.samples)
 
@@ -297,4 +297,5 @@ __all__ = [
     "Sample",
     "TelemetrySummary",
     "descriptor_limit",
+    "percentile",
 ]
