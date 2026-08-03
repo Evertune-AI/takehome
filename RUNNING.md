@@ -26,10 +26,31 @@ Check ADC is working:
 gcloud auth application-default print-access-token >/dev/null && echo OK
 ```
 
-**`aiohttp` must not be installed.** The SDK silently switches transport if it
-is importable, which changes the connection-pool ceiling from 100 to unbounded
-and makes capacity numbers taken before and after incomparable. A contract test
-fails if this happens — see §7.
+**`aiohttp` should not be installed.** The SDK picks its async transport at
+client construction: `aiohttp` if importable, otherwise `httpx`. A contract
+test fails if this changes.
+
+Not because unbounded pooling is worse than httpx's default of 100 — for
+probing high concurrency it is arguably better, and the original hazard was
+that 100 was a *silent* cap rather than that caps are good. Three narrower
+reasons:
+
+- **It changes with no diff.** A dependency someone adds for an unrelated
+  reason swaps the transport under every request.
+- **The startup assertion goes with it.** `assert_transport_pinned` checks the
+  live pool against configured concurrency; there is no equivalent wired up on
+  the aiohttp path, so a misconfigured run stops being caught.
+- **The backstop moves somewhere worse.** A bounded pool queues excess
+  requests in memory, holding no OS resources. Unbounded, every admitted
+  request opens a socket immediately, so the real limit becomes file
+  descriptors and ephemeral ports — and exhausting those produces connection
+  resets that look exactly like vendor-side rejection.
+
+In a correctly configured run the pool is rarely the binding constraint
+anyway: the regulator bounds in-flight requests, and config validation
+requires `regulator.max_concurrent <= provider.max_concurrent`. The third
+point matters most for paths that bypass the regulator, such as
+`scripts/verify_vertex.py`.
 
 ---
 
