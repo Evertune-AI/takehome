@@ -2,6 +2,7 @@
 
 ``regulator``  admission control: when a request may go out
 ``ledger``     durable results: append-only JSONL, one file per worker
+``telemetry``  is the ceiling theirs or ours
 ``work``       the unit of work
 """
 
@@ -26,6 +27,7 @@ from .regulator import (
     Permit,
     ProfileProjector,
 )
+from .telemetry import HostTelemetry, Sample, TelemetrySummary
 from .work import WorkItem
 
 __all__ = [
@@ -48,6 +50,10 @@ __all__ = [
     "ledger_paths",
     "read_records",
     "read_run",
+    # telemetry
+    "HostTelemetry",
+    "Sample",
+    "TelemetrySummary",
     # work
     "WorkItem",
 ]
