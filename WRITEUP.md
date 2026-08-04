@@ -1,7 +1,7 @@
 # Gemini 2.5 Flash on Vertex — findings
 
-**Status:** first sweep complete. Headline in §7.3; the harness that produced it is
-§3–§6.
+**Status:** twelve-level sweep complete, 17,200 requests. Headline in §7.3; the
+harness that produced it is §3–§6.
 
 Companion documents: [DESIGN.md](DESIGN.md) for the reasoning behind the
 architecture, [RUNNING.md](RUNNING.md) for how to operate the harness.
@@ -405,9 +405,36 @@ Full operating detail, including troubleshooting, is in
 
 ## 7. Experiments
 
+### 7.0 The machine
+
+Every number below is a property of this host as much as of Vertex, so it has
+to be stated. The relationship is asymmetric: a faster client would move the
+client-side ceilings and leave the vendor-side ones alone.
+
+| | |
+|---|---|
+| CPU | Intel Core i7-13700K — **16 physical / 24 logical cores**, 3.4 GHz base |
+| Memory | 31.8 GB |
+| OS | Windows 11 Education, build 26200 |
+| Storage | Samsung 970 EVO Plus NVMe SSD |
+| Network | 1 Gbps ethernet (2.5GbE adapter, negotiated at 1 Gbps) |
+| Ephemeral ports | 16,384 (49152–65535) — the ceiling on simultaneous outbound sockets |
+| Runtime | CPython 3.14.6, single process |
+
+**The core count is the headline, and it is not a good one.** The sweep
+saturated at 104–120% CPU — *one core* — while **23 sat idle**. That is the
+GIL: only one thread executes Python bytecode at a time, so a 24-core machine
+gives a single-process client exactly one core's worth of capacity. Everything
+in §7.2 about hitting our own ceiling should be read as hitting **1/24th of
+this machine**.
+
+Networking is not close to a constraint: peak observed output was ~43k
+tokens/s, which at ~4 bytes per token is roughly 1.4 Mbit/s against a 1 Gbps
+link.
+
 ### 7.1 Concurrency sweep
 
-Ten levels, 9,200 requests, one process. Identical in every respect except
+Twelve levels, 17,200 requests, one process. Identical in every respect except
 concurrency: harness limits removed (token budget effectively infinite,
 `workers = permits = pool = level`), retries off so vendor pushback is visible
 undisguised, no output cap so nothing truncates, reasoning disabled so requests
@@ -431,6 +458,8 @@ python scripts/compare.py results/sweep_c* --charts
 | 750 | 1500 | 28.0 | 53.63 | 11716 | 21629 | 25035 | 6.3× | 104 | 2998 | 289 | 0 | degraded |
 | 1000 | 2000 | 58.0 | 34.46 | 14783 | 34886 | 38233 | 10.2× | 116 | 2765 | 290 | 0 | degraded |
 | 2000 | 3000 | 62.6 | 47.90 | 23890 | 53907 | 56538 | 15.7× | 108 | 2748 | 364 | 0 | degraded |
+| 3000 | 3500 | 72.4 | 48.31 | 35492 | 59464 | 64042 | 17.4× | 120 | 2295 | 368 | **3** | degraded |
+| 4000 | 4500 | 120.4 | 37.36 | 58555 | 104174 | 110374 | 30.4× | 107 | 3157 | 328 | **7** | degraded |
 
 Degradation is the §6.3 predicate, not a judgement: completion below 99%, p95
 above 2× the concurrency-1 baseline, or throttling above 1%. Only the latency
@@ -440,11 +469,29 @@ clause ever tripped.
 
 ### 7.2 What the sweep found
 
-**The ceiling is ours, not Vertex's. Zero throttles across all 9,200
-requests** — not one 429, at any level, including 2,000 concurrent. Combined
-with the quota enumeration in §2 (no per-project quota exists for this model),
-the honest conclusion is that **we never located Vertex's limit.** We located
-our own, comfortably below it.
+**Our ceiling arrives first, by a wide margin.** Not a single 429 appeared
+below concurrency 3,000 — nine levels and 9,200 requests without the vendor
+objecting once. Our own core was pinned from 500 upward.
+
+**Vertex does eventually push back, and we found where.** At concurrency 3,000
+the first three `429 RESOURCE_EXHAUSTED` of the campaign appeared, rising to
+seven at 4,000. Ten in total, out of 17,200 requests — **0.06%**, an order of
+magnitude below the 1% threshold that would count as degradation. The message
+is bare:
+
+> `429 RESOURCE_EXHAUSTED — Resource exhausted. Please try again later.`
+
+**No `Retry-After` header, and no numeric guidance in the body.** That settles
+an open question from the design: backoff here cannot use server guidance and
+has to be blind, which is what the retry policy already assumed. (The field was
+being captured on the fault and then dropped before the record; it is now
+recorded, so a future run answers this from data rather than from reading
+messages by hand.)
+
+The honest summary is therefore: **we found the edge of Vertex's tolerance, not
+its limit.** 0.06% refusals at 4,000 concurrent is a vendor beginning to lean,
+not one saying stop — and we could only reach that by driving our own client
+30× past its healthy point.
 
 **That limit is one CPU core.** CPU tracks concurrency almost linearly to 250
 (59%), then pins at 104–116% from 500 upward and stays there. 104% of one core
@@ -469,10 +516,13 @@ wrong criterion. Concurrency 750 was nominally fastest at 53.6 req/s — against
 250's 52.9 — but paid p50 11,716ms versus 1,607ms. Seven times the latency for
 1.3% more throughput. The last *healthy* level is the number worth quoting.
 
-**Practically nothing failed.** 9,198 of 9,200 requests completed. Two
-`link_fault`s (0.02%), both at concurrency ≥1000, both connection-level — the
-only sign in the whole sweep of a resource limit being approached, and even
-then it is ours rather than the vendor's.
+**Practically nothing failed.** 17,182 of 17,200 requests completed —
+**99.9%**. Ten throttles and eight `link_fault`s, all at concurrency ≥1,000.
+The link faults are `ReadError` and `RemoteProtocolError: Server disconnected
+without sending a response` — the far end closing connections, which at these
+levels is as likely load-shedding as anything local. Notably **no descriptor or
+port exhaustion**, despite 4,000 simultaneous sockets against a 16,384-port
+range.
 
 ![sweep outcomes](results/sweep/sweep_outcomes.png)
 
@@ -482,13 +532,16 @@ request at the top end.
 
 ### 7.3 The number
 
-> **~53 requests/second sustained, at concurrency 250, on one process, with
-> p50 latency unchanged from the single-request baseline.**
+> **~53 requests/second sustained, at concurrency 250, on one process using
+> one of this machine's 24 cores, with p50 latency unchanged from the
+> single-request baseline.**
 
 Everything above that concurrency is a worse deal on every axis. And this is a
-statement about **our client**, not about Vertex — pointing more processes at
-the same project may well go higher, and nothing in this sweep suggests
-otherwise, because the vendor never once pushed back.
+statement about **our client**, not about Vertex: the first vendor refusal
+appeared only at 3,000 concurrent, twelve times higher, and even there at
+0.06%. Since one process uses one of 24 cores, the arithmetic worth testing is
+whether N processes reach N × 53 req/s — and the sweep gives no reason to
+expect Vertex to be what stops it before somewhere north of 3,000 concurrent.
 
 Two caveats on the number itself. It was taken with **reasoning disabled**, so
 it does not describe production: reasoning costs 3.4× the latency and 4.6× the
@@ -506,8 +559,11 @@ regional contention varies, so this is a reading rather than a constant.
    sample. Every number here was taken within one window.
 3. **Re-run with reasoning on**, which is what production does, to get a rate
    that can actually be planned against.
-4. **Find where Vertex *does* push back**, which needs enough client capacity
-   to provoke it. That is the same problem as (1).
+4. **Push past 4,000 concurrent to find where Vertex actually says stop.** We
+   found the edge of its tolerance (0.06% refusals) but not its limit, and
+   reaching even that required driving our own client 30× past healthy. Doing
+   this properly needs (1) — more client capacity, not more concurrency on one
+   core.
 5. **Profile the CPU.** Something is consuming a core at ~50 req/s, and 53
    req/s of ~200-token JSON is not obviously a core's worth of work. TLS
    handshakes, response decoding, and SDK model validation are the candidates,

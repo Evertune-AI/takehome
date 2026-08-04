@@ -307,3 +307,34 @@ class TestLegacyInterface:
     def test_parallelism_reflects_the_configured_pool(self):
         provider = build(responding(), max_concurrent=64)
         assert provider.parallelism() == 64
+
+
+class TestRetryAfterIsRecorded:
+    """Whether the vendor sends backoff guidance should be answerable from data.
+
+    A 3,000-concurrency run produced the first 429s of the campaign, and the
+    question "did they tell us how long to wait" could not be answered from the
+    records, because the field was captured on the fault and then dropped.
+    """
+
+    async def test_retry_after_reaches_the_record(self):
+        from llm.faults import ThrottleFault
+
+        async def throttled(**_):
+            raise ThrottleFault("429", http_status=429, retry_after_s=12.0)
+
+        result = await build(throttled).generate("q")
+
+        assert result.disposition is Disposition.THROTTLED
+        assert result.retry_after_s == 12.0
+        assert result.as_record()["retry_after_s"] == 12.0
+
+    async def test_absent_guidance_is_recorded_as_absent(self):
+        # Which is itself the finding: observed 429s carried none.
+        from llm.faults import ThrottleFault
+
+        async def throttled(**_):
+            raise ThrottleFault("429", http_status=429)
+
+        result = await build(throttled).generate("q")
+        assert result.as_record()["retry_after_s"] is None

@@ -54,7 +54,13 @@ LEVELS: list[tuple[int, int]] = [
     (500, 1000),
     (750, 1500),
     (1000, 2000),
-    (2000, 3000),   # stretch: expected to break something, which is the point
+    (2000, 3000),
+    # Past the point where the process is already CPU-bound. Run to find where
+    # something other than our own core gives way -- ephemeral ports (16,384
+    # on this host) and memory are the next candidates, and Vertex itself has
+    # still never pushed back.
+    (3000, 3500),
+    (4000, 4500),
 ]
 
 #: Measured with reasoning disabled, for the cost estimate only. Most answers

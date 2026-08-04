@@ -63,6 +63,10 @@ class GenerationResult:
     fault_type: str | None = None
     fault_detail: str | None = None
     http_status: int | None = None
+    #: Server backoff guidance, when the response carried any. Recorded rather
+    #: than only acted on, because whether this vendor sends it on a throttle
+    #: is a question the data should be able to answer.
+    retry_after_s: float | None = None
 
     model: str | None = None
     model_version: str | None = None
@@ -98,6 +102,7 @@ class GenerationResult:
             "fault_type": self.fault_type,
             "fault_detail": self.fault_detail,
             "http_status": self.http_status,
+            "retry_after_s": self.retry_after_s,
             "model": self.model,
             "model_version": self.model_version,
             "traffic_type": self.traffic_type,

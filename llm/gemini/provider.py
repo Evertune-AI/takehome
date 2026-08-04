@@ -470,6 +470,7 @@ class Gemini(LLM):
             fault_type=fault.fault_type,
             fault_detail=fault.message,
             http_status=fault.http_status,
+            retry_after_s=fault.retry_after_s,
             model=self._model,
             attempts=self._retry.max_attempts if fault.retryable else 1,
             upstream_ms=timing["upstream_ms"],
