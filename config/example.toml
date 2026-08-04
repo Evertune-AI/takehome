@@ -54,6 +54,15 @@ output_margin_tokens = 256
 min_expected_chars = 32
 temperature = 0.0
 
+# Unbounded reasoning. thinking_budget = 0 disables it; omitting it entirely
+# (or setting it negative) lets the model decide -- and then the cap has no
+# budget to derive headroom from, so max_output_tokens must be set explicitly
+# or reasoning will eat the whole allowance and return empty 200s.
+# [profiles.unbounded_thinking]
+# thinking_budget = -1
+# max_output_tokens = 8192
+# min_expected_chars = 32
+
 [profiles.no_thinking_baseline]
 # For establishing a floor only. Measured 3.4x faster and 4.6x cheaper than
 # the above, so it does not describe production behaviour.

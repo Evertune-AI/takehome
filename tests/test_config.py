@@ -265,3 +265,61 @@ class TestLedgerConfig:
         config = RunConfig.from_mapping({"ledger": {"responses": False}}, env={})
         descriptor = RunDescriptor.create(config)
         assert descriptor.config["ledger"]["responses"] is False
+
+
+class TestUnboundedThinking:
+    """The output cap is derived from the thinking budget, so removing the
+    budget removes the headroom -- exactly when reasoning becomes free to grow.
+    """
+
+    def test_explicit_cap_bypasses_the_derivation(self):
+        config = RunConfig.from_mapping(
+            {"profiles": {"x": {"thinking_budget": None, "max_output_tokens": 8192}}},
+            env={},
+        )
+        assert config.profile("x").max_output_tokens == 8192
+
+    def test_explicit_cap_wins_even_with_a_pinned_budget(self):
+        config = RunConfig.from_mapping(
+            {"profiles": {"x": {"thinking_budget": 1024, "max_output_tokens": 4096}}},
+            env={},
+        )
+        assert config.profile("x").max_output_tokens == 4096
+
+    @pytest.mark.parametrize("budget", [None, -1])
+    def test_unbounded_thinking_shrinks_the_derived_cap(self, budget):
+        # The trap, asserted so it cannot be mistaken for a safe default.
+        config = RunConfig.from_mapping(
+            {"profiles": {"x": {"thinking_budget": budget}}}, env={}
+        )
+        pinned = RunConfig.from_mapping(
+            {"profiles": {"x": {"thinking_budget": 1024}}}, env={}
+        )
+        assert config.profile("x").max_output_tokens < pinned.profile("x").max_output_tokens
+
+    @pytest.mark.parametrize("budget", [None, -1])
+    def test_unbounded_thinking_without_a_cap_is_warned_about(self, budget):
+        config = RunConfig.from_mapping(
+            {"profiles": {"risky": {"thinking_budget": budget}}}, env={}
+        )
+        warnings = config.warnings()
+        assert any("profiles.risky" in w and "unbounded" in w for w in warnings)
+
+    def test_no_warning_once_the_cap_is_explicit(self):
+        config = RunConfig.from_mapping(
+            {"profiles": {"fine": {"thinking_budget": -1, "max_output_tokens": 8192}}},
+            env={},
+        )
+        assert config.warnings() == []
+
+    def test_no_warning_for_a_pinned_or_disabled_budget(self):
+        config = RunConfig.from_mapping(
+            {"profiles": {"a": {"thinking_budget": 1024}, "b": {"thinking_budget": 0}}},
+            env={},
+        )
+        assert config.warnings() == []
+
+    def test_the_shipped_workload_is_not_in_the_trap(self):
+        from config.workload import Workload
+
+        assert Workload.load("workloads/geo_sample.json", env={}).config.warnings() == []

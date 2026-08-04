@@ -56,10 +56,19 @@ class ProfileConfig:
     """One request shape. Mirrors :class:`RequestProfile`."""
 
     projected_output_tokens: int = 600
+    #: null (or a negative value) lets the model choose its own budget.
     thinking_budget: int | None = 1024
     output_margin_tokens: int = 256
     min_expected_chars: int = 32
     temperature: float = 0.0
+    #: Sets the output cap directly instead of deriving it from the thinking
+    #: budget. Required when thinking is unbounded, because the derivation then
+    #: has no budget to draw headroom from -- see RequestProfile and warnings().
+    max_output_tokens: int | None = None
+
+    @property
+    def thinking_is_unbounded(self) -> bool:
+        return self.thinking_budget is None or self.thinking_budget < 0
 
     def to_profile(self, name: str) -> RequestProfile:
         return RequestProfile(
@@ -69,6 +78,7 @@ class ProfileConfig:
             output_margin_tokens=self.output_margin_tokens,
             min_expected_chars=self.min_expected_chars,
             temperature=self.temperature,
+            max_output_tokens_override=self.max_output_tokens,
         )
 
 
@@ -194,6 +204,32 @@ class RunConfig:
         self.provider.transport()
         self.regulator.to_budget()
         self.retry.to_policy()
+
+    def warnings(self) -> list[str]:
+        """Configurations that are legal but very likely wrong.
+
+        Not errors: each is something a person might genuinely want, so the
+        run proceeds. But each also produces results that look fine and are
+        not, which is the kind of thing that has to be said out loud.
+        """
+        messages: list[str] = []
+        for name, profile in self.profiles.items():
+            if profile.thinking_is_unbounded and profile.max_output_tokens is None:
+                # The output cap is derived as projected + thinking + margin,
+                # so an unbounded budget contributes nothing to it. Reasoning
+                # is then free to grow into a cap sized only for the answer,
+                # and what comes back is an empty HTTP 200 the analysis stage
+                # cannot tell from a real one.
+                derived = profile.to_profile(name).max_output_tokens
+                messages.append(
+                    f"profiles.{name}: thinking is unbounded "
+                    f"(thinking_budget={profile.thinking_budget}) but the output "
+                    f"cap is only {derived} tokens, derived without any thinking "
+                    f"headroom. Reasoning will very likely consume it and return "
+                    f"empty HTTP 200s recorded as 'clipped'. Set "
+                    f"profiles.{name}.max_output_tokens explicitly."
+                )
+        return messages
 
     def as_dict(self) -> dict[str, Any]:
         """Plain data, for embedding in a run descriptor."""

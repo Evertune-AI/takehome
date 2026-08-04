@@ -140,6 +140,9 @@ async def run(args: argparse.Namespace) -> int:
         f"~${plan['usd']:.2f} (rates unverified)"
     )
 
+    for warning in config.warnings():
+        print(f"\nWARNING     {warning}")
+
     if not args.confirm:
         print("\ndry run: nothing issued. Re-run with --confirm to spend quota.")
         return 0

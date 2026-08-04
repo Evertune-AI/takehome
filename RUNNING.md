@@ -298,7 +298,7 @@ burst_seconds = 10.0
 
 [profiles.brand_ranking]
 projected_output_tokens = 600
-thinking_budget = 1024     # 0 disables reasoning; omit to let the model choose
+thinking_budget = 1024     # 0 disables reasoning; null or -1 = model chooses
 output_margin_tokens = 256
 min_expected_chars = 32    # shorter than this counts as clipped
 temperature = 0.0
@@ -307,9 +307,31 @@ temperature = 0.0
 Environment variables `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION` and
 `GEMINI_MODEL` override the file.
 
-`max_output_tokens` is derived as `projected + thinking_budget + margin`, not
-set directly. Reasoning and visible output share one allowance, so a cap sized
-to the expected answer alone returns empty HTTP 200s.
+`max_output_tokens` is normally **derived** as
+`projected + thinking_budget + margin`, not set directly. Reasoning and visible
+output share one allowance, so a cap sized to the expected answer alone returns
+empty HTTP 200s.
+
+**If you want unbounded reasoning, set the cap explicitly.** `thinking_budget`
+of `null` or `-1` lets the model choose its own budget — but the derivation
+then has no budget to draw headroom from, so the cap *shrinks* (to 856 on the
+defaults) exactly as reasoning becomes free to grow. Override it:
+
+```json
+"profiles": {
+  "unbounded": { "thinking_budget": -1, "max_output_tokens": 8192 }
+}
+```
+
+The driver warns before issuing anything if a profile has unbounded thinking
+and no explicit cap:
+
+```
+WARNING  profiles.brand_ranking: thinking is unbounded (thinking_budget=-1) but
+         the output cap is only 856 tokens, derived without any thinking
+         headroom. Reasoning will very likely consume it and return empty
+         HTTP 200s recorded as 'clipped'.
+```
 
 ---
 

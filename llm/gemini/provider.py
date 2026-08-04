@@ -71,10 +71,16 @@ class RequestProfile:
 
     name: str = "default"
     projected_output_tokens: int = 600
+    #: ``None`` or a negative value lets the model pick its own budget. Either
+    #: way there is then no budget to derive output headroom from, which is
+    #: what ``max_output_tokens_override`` exists for.
     thinking_budget: int | None = 1024
     output_margin_tokens: int = 256
     min_expected_chars: int = 1
     temperature: float = 0.0
+    #: Sets the cap directly instead of deriving it. The only way to say
+    #: "think as long as you like, and still leave room for an answer".
+    max_output_tokens_override: int | None = None
 
     @property
     def max_output_tokens(self) -> int:
@@ -86,7 +92,16 @@ class RequestProfile:
         finished thinking -- and the resulting empty response arrives as a
         successful-looking 200. Truncation rates approaching 100% are
         achievable on a profile capped this way.
+
+        The derivation has one blind spot, which is what the override is for.
+        An unbounded thinking budget contributes zero headroom here while
+        removing every limit on the other side, so the cap *shrinks* exactly as
+        reasoning becomes free to grow. Verified live: a request in that shape
+        came back ``MAX_TOKENS`` with 0 visible tokens and 47 reasoning tokens,
+        and was billed for them. ``RunConfig.warnings`` flags the combination.
         """
+        if self.max_output_tokens_override is not None:
+            return self.max_output_tokens_override
         return (
             self.projected_output_tokens
             + max(0, self.thinking_budget or 0)
