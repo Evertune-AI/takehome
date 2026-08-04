@@ -1,6 +1,6 @@
 # Gemini 2.5 Flash on Vertex — findings
 
-**Status:** twelve-level sweep complete, 17,200 requests. Headline in §7.3; the
+**Status:** fourteen-level sweep complete, 29,200 requests. Headline in §7.3; the
 harness that produced it is §3–§6.
 
 Companion documents: [DESIGN.md](DESIGN.md) for the reasoning behind the
@@ -434,7 +434,7 @@ link.
 
 ### 7.1 Concurrency sweep
 
-Twelve levels, 17,200 requests, one process. Identical in every respect except
+Fourteen levels, 29,200 requests, one process. Identical in every respect except
 concurrency: harness limits removed (token budget effectively infinite,
 `workers = permits = pool = level`), retries off so vendor pushback is visible
 undisguised, no output cap so nothing truncates, reasoning disabled so requests
@@ -460,10 +460,37 @@ python scripts/compare.py results/sweep_c* --charts
 | 2000 | 3000 | 62.6 | 47.90 | 23890 | 53907 | 56538 | 15.7× | 108 | 2748 | 364 | 0 | degraded |
 | 3000 | 3500 | 72.4 | 48.31 | 35492 | 59464 | 64042 | 17.4× | 120 | 2295 | 368 | **3** | degraded |
 | 4000 | 4500 | 120.4 | 37.36 | 58555 | 104174 | 110374 | 30.4× | 107 | 3157 | 328 | **7** | degraded |
+| 5000 | 5500 | 109.0 | 50.47 | 52725 | 92876 | 96832 | 27.1× | 113 | 2111 | 411 | **1** | degraded |
+| 6000 | 6500 | 137.7 | 47.20 | 69064 | 124866 | 130403 | 36.5× | 114 | 2603 | 435 | **10** | degraded |
 
 Degradation is the §6.3 predicate, not a judgement: completion below 99%, p95
 above 2× the concurrency-1 baseline, or throttling above 1%. Only the latency
 clause ever tripped.
+
+**A limitation of the high levels, which the per-run charts made obvious and
+the summary table hides.** Each level issues only slightly more requests than
+its concurrency, so the top levels never reach a steady state — they absorb one
+burst and then drain:
+
+| level | requests | rounds | seconds at ≥90% saturation | of total | what it measures |
+|---|---|---|---|---|---|
+| 250 | 750 | 3.0 | 4.0 | 29% | mostly steady |
+| 1000 | 2000 | 2.0 | 24.1 | 41% | steady |
+| 2000 | 3000 | 1.5 | 26.0 | 42% | steady |
+| 4000 | 4500 | 1.1 | 25.1 | 21% | **burst + drain** |
+| 6000 | 6500 | 1.1 | 21.1 | 15% | **burst + drain** |
+
+At 6,000 the in-flight count reaches 6,000 within four seconds and then decays
+monotonically for the remaining 130 — there is nothing left in the queue to
+refill it. So the reported throughput at those levels is *"6,500 requests
+absorbed and drained in 137s"*, not a sustained rate, and the latency figures
+are inflated by requests that spent most of their life behind a CPU-bound
+event loop.
+
+This does not weaken the headline — it strengthens it. Concurrency 250 had a
+genuine steady state and was healthy in it; the levels that were not healthy
+were not even being asked to sustain anything. Fixing it properly means many
+more requests per level, or the arrival-rate driver the design deferred.
 
 ![sweep overview](results/sweep/sweep_overview.png)
 
@@ -473,11 +500,13 @@ clause ever tripped.
 below concurrency 3,000 — nine levels and 9,200 requests without the vendor
 objecting once. Our own core was pinned from 500 upward.
 
-**Vertex does eventually push back, and we found where.** At concurrency 3,000
-the first three `429 RESOURCE_EXHAUSTED` of the campaign appeared, rising to
-seven at 4,000. Ten in total, out of 17,200 requests — **0.06%**, an order of
-magnitude below the 1% threshold that would count as degradation. The message
-is bare:
+**Vertex does eventually push back, and we found where.** The first three
+`429 RESOURCE_EXHAUSTED` of the campaign appeared at concurrency 3,000, then 7
+at 4,000, 1 at 5,000 and 10 at 6,000. **Twenty-one in total out of 29,200
+requests — 0.07%**, an order of magnitude below the 1% threshold that would
+count as degradation, and not monotonic in concurrency, which is what a shared
+pool with varying contention looks like rather than a fixed per-tenant limit.
+The message is bare:
 
 > `429 RESOURCE_EXHAUSTED — Resource exhausted. Please try again later.`
 
@@ -489,9 +518,9 @@ recorded, so a future run answers this from data rather than from reading
 messages by hand.)
 
 The honest summary is therefore: **we found the edge of Vertex's tolerance, not
-its limit.** 0.06% refusals at 4,000 concurrent is a vendor beginning to lean,
+its limit.** 0.07% refusals at 6,000 concurrent is a vendor beginning to lean,
 not one saying stop — and we could only reach that by driving our own client
-30× past its healthy point.
+36× past its healthy point, on one core.
 
 **That limit is one CPU core.** CPU tracks concurrency almost linearly to 250
 (59%), then pins at 104–116% from 500 upward and stays there. 104% of one core
@@ -516,19 +545,29 @@ wrong criterion. Concurrency 750 was nominally fastest at 53.6 req/s — against
 250's 52.9 — but paid p50 11,716ms versus 1,607ms. Seven times the latency for
 1.3% more throughput. The last *healthy* level is the number worth quoting.
 
-**Practically nothing failed.** 17,182 of 17,200 requests completed —
-**99.9%**. Ten throttles and eight `link_fault`s, all at concurrency ≥1,000.
+**Practically nothing failed.** 29,158 of 29,200 requests completed —
+**99.86%**. Twenty-one throttles and twenty-one `link_fault`s, all at
+concurrency ≥1,000.
 The link faults are `ReadError` and `RemoteProtocolError: Server disconnected
 without sending a response` — the far end closing connections, which at these
 levels is as likely load-shedding as anything local. Notably **no descriptor or
-port exhaustion**, despite 4,000 simultaneous sockets against a 16,384-port
-range.
+port exhaustion**, despite **6,000 simultaneous sockets** against a
+16,384-port range — the nearest untested client ceiling, and still not the one
+that bound.
 
 ![sweep outcomes](results/sweep/sweep_outcomes.png)
 
-**Memory is not a constraint yet** but grows super-linearly: 122MB at
-concurrency 1, 169MB at 250, 364MB at 2,000. Roughly 120KB per in-flight
-request at the top end.
+**Memory is not a constraint yet** but grows steadily: 122MB at concurrency 1,
+169MB at 250, 364MB at 2,000, 435MB at 6,000. Roughly 52KB per in-flight
+request at the top end, so even 20,000 concurrent would fit in this machine's
+32GB — memory will not be what stops a single process.
+
+**Per-level detail** is in `results/sweep_c*/charts/`: a six-panel time series,
+latency and token distributions, a composition breakdown, and a per-template
+comparison for each of the fourteen levels. The 6,000 series is the most
+instructive — CPU flat at 100% for the whole run, and loop lag sawtoothing
+between 1ms and 2.6s as batches of responses arrive faster than one core can
+decode them.
 
 ### 7.3 The number
 
@@ -559,12 +598,17 @@ regional contention varies, so this is a reading rather than a constant.
    sample. Every number here was taken within one window.
 3. **Re-run with reasoning on**, which is what production does, to get a rate
    that can actually be planned against.
-4. **Push past 4,000 concurrent to find where Vertex actually says stop.** We
-   found the edge of its tolerance (0.06% refusals) but not its limit, and
-   reaching even that required driving our own client 30× past healthy. Doing
+4. **Give each level enough requests to reach a steady state.** The top levels
+   issued barely more requests than their concurrency, so they measured burst
+   absorption rather than a sustained rate. 10× concurrency per level would
+   fix it, at proportionate cost — or the arrival-rate driver, which imposes a
+   rate rather than a queue depth.
+5. **Push past 6,000 to find where Vertex actually says stop.** We found the
+   edge of its tolerance (0.07% refusals, non-monotonic) but not its limit, and
+   reaching even that required driving our own client 36× past healthy. Doing
    this properly needs (1) — more client capacity, not more concurrency on one
    core.
-5. **Profile the CPU.** Something is consuming a core at ~50 req/s, and 53
+6. **Profile the CPU.** Something is consuming a core at ~50 req/s, and 53
    req/s of ~200-token JSON is not obviously a core's worth of work. TLS
    handshakes, response decoding, and SDK model validation are the candidates,
    and `decode_ms` is already recorded per request to narrow it down.

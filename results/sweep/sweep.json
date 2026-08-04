@@ -413,6 +413,80 @@
       "degraded_because": [
         "p95 30.4x baseline"
       ]
+    },
+    {
+      "name": "sweep_c5000",
+      "concurrency": 5000,
+      "requests": 5500,
+      "duration_s": 108.976,
+      "throughput_rps": 50.47,
+      "completion_rate": 0.998727,
+      "dispositions": {
+        "complete": 5493,
+        "link_fault": 6,
+        "throttled": 1
+      },
+      "p50_ms": 52725.019,
+      "p95_ms": 92876.422,
+      "p99_ms": 96832.169,
+      "max_ms": 106247.317,
+      "upstream_p50_ms": 52725.0,
+      "upstream_p95_ms": 92876.399,
+      "queue_p95_ms": 6484.018,
+      "gate_p95_ms": 0.006,
+      "share_upstream": 0.96309,
+      "share_queued": 0.036909,
+      "share_gated": 0.0,
+      "cpu_max": 113.1,
+      "loop_lag_max_ms": 2110.578,
+      "rss_max_mb": 410.89,
+      "disk_write_max_kb_s": 218.7,
+      "peak_rps": 171.868,
+      "peak_out_tok_s": 45769.547,
+      "billed_output": 1016770,
+      "throttles": 1,
+      "p95_ratio": 27.11,
+      "degraded": true,
+      "degraded_because": [
+        "p95 27.1x baseline"
+      ]
+    },
+    {
+      "name": "sweep_c6000",
+      "concurrency": 6000,
+      "requests": 6500,
+      "duration_s": 137.706,
+      "throughput_rps": 47.202,
+      "completion_rate": 0.997538,
+      "dispositions": {
+        "complete": 6484,
+        "throttled": 10,
+        "link_fault": 6
+      },
+      "p50_ms": 69063.857,
+      "p95_ms": 124865.794,
+      "p99_ms": 130402.69,
+      "max_ms": 134098.445,
+      "upstream_p50_ms": 69063.828,
+      "upstream_p95_ms": 124865.768,
+      "queue_p95_ms": 6430.263,
+      "gate_p95_ms": 0.006,
+      "share_upstream": 0.967713,
+      "share_queued": 0.032286,
+      "share_gated": 0.0,
+      "cpu_max": 113.5,
+      "loop_lag_max_ms": 2603.19,
+      "rss_max_mb": 435.43,
+      "disk_write_max_kb_s": 268.91,
+      "peak_rps": 161.931,
+      "peak_out_tok_s": 45011.208,
+      "billed_output": 1199679,
+      "throttles": 10,
+      "p95_ratio": 36.45,
+      "degraded": true,
+      "degraded_because": [
+        "p95 36.5x baseline"
+      ]
     }
   ],
   "last_healthy": {

@@ -61,6 +61,11 @@ LEVELS: list[tuple[int, int]] = [
     # still never pushed back.
     (3000, 3500),
     (4000, 4500),
+    # Beyond where the first 429s appeared. Ephemeral ports (16,384 on this
+    # host) are now the nearest untested ceiling -- 6,000 simultaneous sockets
+    # is over a third of the range.
+    (5000, 5500),
+    (6000, 6500),
 ]
 
 #: Measured with reasoning disabled, for the cost estimate only. Most answers
