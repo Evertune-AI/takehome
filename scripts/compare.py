@@ -186,6 +186,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("runs", nargs="+", help="results/<name> directories")
     parser.add_argument("--charts", action="store_true")
     parser.add_argument("--out", default="results/sweep", help="where charts go")
+    parser.add_argument("--against", nargs="*", default=None,
+                        help="a second set of runs to compare against")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
@@ -207,6 +209,20 @@ def main(argv: list[str] | None = None) -> int:
             sweep_overview(levels, out / "sweep_overview.png"),
             sweep_outcomes(levels, out / "sweep_outcomes.png"),
         ]
+        if args.against:
+            from charts import sweep_ab
+
+            other = load_all(args.against)
+            classify_levels(other)
+            written.append(
+                sweep_ab(
+                    levels,
+                    other,
+                    out / "sweep_ab.png",
+                    a_label=Path(args.runs[0]).parent.name or "A",
+                    b_label=Path(args.against[0]).parent.name or "B",
+                )
+            )
         if not args.json:
             print("\ncharts")
             for path in written:

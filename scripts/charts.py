@@ -405,3 +405,63 @@ def sweep_outcomes(levels: Sequence[Mapping[str, Any]], out: Path) -> Path:
 
 
 __all__ = __all__ + ["sweep_outcomes", "sweep_overview"]
+
+
+def sweep_ab(a_levels: Sequence[Mapping[str, Any]], b_levels: Sequence[Mapping[str, Any]],
+             out: Path, *, a_label: str, b_label: str) -> Path:
+    """Two sweeps side by side, plus the control that says whether to believe it.
+
+    The bottom-left panel is the important one: at concurrency 1 the client is
+    doing essentially nothing, so any difference there is the vendor moving
+    between campaigns rather than anything we changed.
+    """
+    fig, axes = _figure(2, 2, 6.6)
+    fig.suptitle(f"{a_label} vs {b_label}", color=INK, fontsize=12, x=0.01, ha="left")
+
+    xs = [l["concurrency"] for l in a_levels]
+
+    def panel(ax, key, title, ylabel, log=False):
+        _levels_axis(ax, a_levels)
+        ax.plot(xs, [l[key] for l in a_levels], color=SERIES[0], linewidth=2,
+                marker="o", markersize=5, label=a_label)
+        ax.plot(xs, [l[key] for l in b_levels], color=SERIES[1], linewidth=2,
+                marker="o", markersize=5, label=b_label)
+        if log:
+            ax.set_yscale("log")
+        _style(ax, title=title, ylabel=ylabel)
+        ax.legend(frameon=False, fontsize=8, labelcolor=INK_MUTED, loc="upper left")
+
+    panel(axes[0][0], "throughput_rps", "Throughput", "requests/second")
+    panel(axes[0][1], "upstream_p50_ms", "Upstream p50 — the vendor's half",
+          "ms (log)", log=True)
+
+    # Ratio against the concurrency-1 control, which isolates campaign drift.
+    ax = axes[1][0]
+    _levels_axis(ax, a_levels)
+    drift = b_levels[0]["upstream_p50_ms"] / max(a_levels[0]["upstream_p50_ms"], 1)
+    ratios = [b["upstream_p50_ms"] / max(a["upstream_p50_ms"], 1)
+              for a, b in zip(a_levels, b_levels)]
+    ax.plot(xs, ratios, color=SERIES[4], linewidth=2, marker="o", markersize=5)
+    ax.axhline(1.0, color=GRID, linewidth=1.5)
+    ax.axhline(drift, color=STATUS["clipped"], linewidth=1.5, linestyle="--")
+    ax.annotate(f"drift at concurrency 1: {drift:.2f}x", (xs[0], drift), color=INK_MUTED,
+                fontsize=8, xytext=(2, 6), textcoords="offset points")
+    _style(ax, title="Upstream p50 ratio  (above the dashed line = beyond drift)",
+           ylabel=f"{b_label} / {a_label}", xlabel="configured concurrency")
+
+    ax = axes[1][1]
+    _levels_axis(ax, a_levels)
+    ax.plot(xs, [l["loop_lag_max_ms"] for l in a_levels], color=SERIES[0],
+            linewidth=2, marker="o", markersize=5, label=a_label)
+    ax.plot(xs, [l["loop_lag_max_ms"] for l in b_levels], color=SERIES[1],
+            linewidth=2, marker="o", markersize=5, label=b_label)
+    ax.set_yscale("symlog", linthresh=1)
+    ax.set_ylim(bottom=0)
+    _style(ax, title="Peak event loop lag", ylabel="ms (symlog)",
+           xlabel="configured concurrency")
+    ax.legend(frameon=False, fontsize=8, labelcolor=INK_MUTED, loc="upper left")
+
+    return _save(fig, out)
+
+
+__all__ = __all__ + ["sweep_ab"]

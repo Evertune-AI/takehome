@@ -1,7 +1,7 @@
 # Gemini 2.5 Flash on Vertex — findings
 
-**Status:** fourteen-level sweep complete, 29,200 requests. Headline in §7.3; the
-harness that produced it is §3–§6.
+**Status:** two fourteen-level sweeps complete, 58,400 requests. Headline in
+§7.3, the persistence A/B in §7.4; the harness that produced them is §3–§6.
 
 Companion documents: [DESIGN.md](DESIGN.md) for the reasoning behind the
 architecture, [RUNNING.md](RUNNING.md) for how to operate the harness.
@@ -588,7 +588,52 @@ tokens, which would roughly cut the request rate for the same token throughput.
 And it is **one sample at one time of day** — under dynamic shared quota,
 regional contention varies, so this is a reading rather than a constant.
 
-### 7.4 What I would do next
+### 7.4 Does persisting the answers cost anything?
+
+The whole sweep was re-run with the response stream switched on — fourteen
+levels again, 29,200 more requests, identical in every other respect. A test
+asserts the pair differs in exactly one config field, so anything that shows up
+is attributable.
+
+`workloads/basic_no_persistence/` and `workloads/basic_with_persistence/`, with
+`results/` mirroring that structure so the two cannot resume into each other.
+
+![persistence A/B](results/sweep_ab/sweep_ab.png)
+
+**In the healthy range, persistence is free.** Through concurrency 250 the two
+throughput curves are indistinguishable (52.92 vs 51.89 req/s at the knee, a 2%
+difference), and `writing_ms` is **0.00% of request-seconds at every level of
+both sweeps** — including the level that wrote 12MB.
+
+**The control is what makes that believable.** At concurrency 1 the client is
+doing essentially nothing: no loop lag, 5% CPU, one request at a time. Yet
+upstream p50 is **9% higher** in the second campaign. That is the vendor
+moving between runs, not anything we changed — and it sets the yardstick. The
+bottom-left panel plots each level's ratio against that 1.09× drift line, and
+through the healthy range the ratio sits *on* it (1.07–1.15). Persistence
+contributes nothing above the noise floor.
+
+**Above concurrency 250 the comparison stops being informative.** The ratio
+scatters between 1.00 and 1.64 with no trend — one level is *faster* with
+persistence on. Both regimes are CPU-saturated and neither reaches a steady
+state, so the differences are larger than any systematic effect could be and
+smaller than the run-to-run variance. Nothing can be concluded there.
+
+**What I would do differently.** Running all of A and then all of B confounds
+the variable with time of day, which the 9% drift proves is not negligible
+under dynamic shared quota. The experiment should have interleaved — A, B, A,
+B at each level — so drift affects both arms equally. That is a scheduling
+change to the driver loop, not a redesign, and it is the single cheapest
+improvement to make to how this harness runs experiments.
+
+**Practical upshot:** keep the answers. The earlier decision to disable them
+for load testing was defensible when made but is not supported by measurement:
+they cost 51–54% more bytes and nothing detectable in time, and turning them
+off means you cannot check whether answer quality degraded under load.
+
+---
+
+### 7.5 What I would do next
 
 **Ordered by what I would actually do first, which is not the same as by
 ambition.** The first item is cheap and might make the third unnecessary.
@@ -624,7 +669,12 @@ ambition.** The first item is cheap and might make the third unnecessary.
    Building a process pool and then discovering a one-line config change would
    have done it is the specific mistake this step exists to avoid.
 
-2. **Report the saturated-window rate, not the whole-run average.** The
+2. **Interleave A/B experiments rather than running each arm end to end.**
+   The 9% vendor-side drift measured between the two persistence campaigns
+   (§7.4) is larger than most effects worth testing, so running all of one arm
+   then all of the other confounds the variable with time. Alternating at each
+   level costs nothing and makes every future comparison sound.
+3. **Report the saturated-window rate, not the whole-run average.** The
    headline understates itself: `throughput_rps` divides by total duration,
    which includes ramp-up and drain, and at concurrency 250 that dilutes ~109
    req/s down to the 52.9 reported — a factor of two. Little's law
@@ -633,7 +683,7 @@ ambition.** The first item is cheap and might make the third unnecessary.
    together with (5) rather than instead of it: a better statistic over a run
    that never sustained anything is still not a sustained rate.
 
-3. **Multi-process.** The design deferred this pending evidence; the evidence
+4. **Multi-process.** The design deferred this pending evidence; the evidence
    is now in. One process saturates a core at concurrency 500 while Vertex is
    still not complaining, so the question — can N processes reach N× the rate?
    — is both answerable and high value. The architecture is already shaped for
@@ -641,18 +691,18 @@ ambition.** The first item is cheap and might make the third unnecessary.
    both resume and analysis already glob across lanes. What is missing is a
    coordinator to spawn the processes, split the work list, divide the token
    budget, and aggregate progress. Worth doing *after* (1), not before.
-4. **Repeat at several times of day.** Under DSQ a ceiling measured once is a
+5. **Repeat at several times of day.** Under DSQ a ceiling measured once is a
    sample. Every number here was taken within one window.
-5. **Give each level enough requests to reach a steady state.** The top levels
+6. **Give each level enough requests to reach a steady state.** The top levels
    issued barely more requests than their concurrency, so they measured burst
    absorption rather than a sustained rate. 10× concurrency per level would
    fix it, at proportionate cost — or the arrival-rate driver, which imposes a
    rate rather than a queue depth.
-6. **Push past 6,000 to find where Vertex actually says stop.** We found the
+7. **Push past 6,000 to find where Vertex actually says stop.** We found the
    edge of its tolerance (0.07% refusals, non-monotonic) but not its limit, and
    reaching even that required driving our own client 36× past healthy. Doing
-   this properly needs (1) — more client capacity, not more concurrency on one
+   this properly needs (4) — more client capacity, not more concurrency on one
    core.
-7. **Re-run with reasoning on**, which is what production does, to get a rate
+8. **Re-run with reasoning on**, which is what production does, to get a rate
    that can actually be planned against. Everything above was measured with it
    off, so none of these numbers describe the production workload.
