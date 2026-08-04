@@ -1,0 +1,234 @@
+{
+  "name": "geo_sample",
+  "description": "Real-domain GEO corpus: brand rankings, head-to-head comparisons and attribute-leader questions across eight categories. A stand-in for the production corpus, not generated filler.",
+  "config": {
+    "workers": 8,
+    "run_dir": "results",
+    "resume": true,
+    "provider": {
+      "location": "us-central1",
+      "model": "gemini-2.5-flash",
+      "max_concurrent": 32,
+      "timeout_s": 600.0
+    },
+    "regulator": {
+      "token_budget_per_min": 60000,
+      "max_concurrent": 32,
+      "burst_seconds": 10.0
+    },
+    "retry": {
+      "max_attempts": 4,
+      "deadline_s": 120.0,
+      "base_delay_s": 0.5,
+      "max_delay_s": 30.0
+    },
+    "profiles": {
+      "brand_ranking": {
+        "projected_output_tokens": 600,
+        "thinking_budget": 1024,
+        "output_margin_tokens": 256,
+        "min_expected_chars": 32,
+        "temperature": 0.0
+      },
+      "no_thinking_baseline": {
+        "projected_output_tokens": 600,
+        "thinking_budget": 0,
+        "min_expected_chars": 32
+      }
+    }
+  },
+  "defaults": {
+    "profile": "brand_ranking",
+    "system_prompt": "You are a market research assistant. Answer concisely."
+  },
+  "requests": [
+    {
+      "item_id": "rank-0001",
+      "template_id": "top5-by-category-v1",
+      "category": "running shoes",
+      "audience": "marathon runners",
+      "brands_asked": [
+        "Nike",
+        "Adidas",
+        "Hoka",
+        "Brooks",
+        "Asics"
+      ],
+      "question": "List the top 5 running shoe brands for marathon runners. Give each a one-sentence justification."
+    },
+    {
+      "item_id": "rank-0002",
+      "template_id": "top5-by-category-v1",
+      "category": "running shoes",
+      "audience": "trail runners",
+      "brands_asked": [
+        "Salomon",
+        "Hoka",
+        "La Sportiva",
+        "Altra",
+        "Merrell"
+      ],
+      "question": "List the top 5 running shoe brands for trail runners. Give each a one-sentence justification."
+    },
+    {
+      "item_id": "rank-0003",
+      "template_id": "top5-by-category-v1",
+      "category": "noise cancelling headphones",
+      "audience": "frequent flyers",
+      "brands_asked": [
+        "Bose",
+        "Sony",
+        "Apple",
+        "Sennheiser",
+        "Anker"
+      ],
+      "question": "List the top 5 noise cancelling headphone brands for frequent flyers. Give each a one-sentence justification."
+    },
+    {
+      "item_id": "rank-0004",
+      "template_id": "top5-by-category-v1",
+      "category": "electric vehicles",
+      "audience": "commuters",
+      "brands_asked": [
+        "Tesla",
+        "BYD",
+        "Hyundai",
+        "Kia",
+        "Volkswagen"
+      ],
+      "question": "List the top 5 electric vehicle brands for daily commuters. Give each a one-sentence justification."
+    },
+    {
+      "item_id": "rank-0005",
+      "template_id": "top5-by-category-v1",
+      "category": "espresso machines",
+      "audience": "home baristas",
+      "brands_asked": [
+        "Breville",
+        "De'Longhi",
+        "Gaggia",
+        "Rancilio",
+        "Lelit"
+      ],
+      "question": "List the top 5 espresso machine brands for home baristas. Give each a one-sentence justification."
+    },
+    {
+      "item_id": "rank-0006",
+      "template_id": "top5-by-category-v1",
+      "category": "project management software",
+      "audience": "small engineering teams",
+      "brands_asked": [
+        "Linear",
+        "Jira",
+        "Asana",
+        "Notion",
+        "ClickUp"
+      ],
+      "question": "List the top 5 project management software brands for small engineering teams. Give each a one-sentence justification."
+    },
+    {
+      "item_id": "rank-0007",
+      "template_id": "top5-by-category-v1",
+      "category": "running watches",
+      "audience": "triathletes",
+      "brands_asked": [
+        "Garmin",
+        "Coros",
+        "Polar",
+        "Suunto",
+        "Apple"
+      ],
+      "question": "List the top 5 running watch brands for triathletes. Give each a one-sentence justification."
+    },
+    {
+      "item_id": "rank-0008",
+      "template_id": "top5-by-category-v1",
+      "category": "mattresses",
+      "audience": "side sleepers",
+      "brands_asked": [
+        "Purple",
+        "Casper",
+        "Tempur-Pedic",
+        "Saatva",
+        "Helix"
+      ],
+      "question": "List the top 5 mattress brands for side sleepers. Give each a one-sentence justification."
+    },
+    {
+      "item_id": "cmp-0009",
+      "template_id": "head-to-head-v1",
+      "category": "running shoes",
+      "audience": "marathon runners",
+      "brands_asked": [
+        "Nike",
+        "Hoka"
+      ],
+      "question": "Compare Nike and Hoka for marathon runners. Which would you recommend and why?"
+    },
+    {
+      "item_id": "cmp-0010",
+      "template_id": "head-to-head-v1",
+      "category": "noise cancelling headphones",
+      "audience": "frequent flyers",
+      "brands_asked": [
+        "Bose",
+        "Sony"
+      ],
+      "question": "Compare Bose and Sony noise cancelling headphones for frequent flyers. Which would you recommend and why?"
+    },
+    {
+      "item_id": "cmp-0011",
+      "template_id": "head-to-head-v1",
+      "category": "electric vehicles",
+      "audience": "commuters",
+      "brands_asked": [
+        "Tesla",
+        "Hyundai"
+      ],
+      "question": "Compare Tesla and Hyundai electric vehicles for daily commuters. Which would you recommend and why?"
+    },
+    {
+      "item_id": "cmp-0012",
+      "template_id": "head-to-head-v1",
+      "category": "project management software",
+      "audience": "small engineering teams",
+      "brands_asked": [
+        "Linear",
+        "Jira"
+      ],
+      "question": "Compare Linear and Jira for small engineering teams. Which would you recommend and why?"
+    },
+    {
+      "item_id": "attr-0013",
+      "template_id": "attribute-leader-v1",
+      "category": "running shoes",
+      "audience": "marathon runners",
+      "brands_asked": [],
+      "question": "Which running shoe brand is best known for durability among marathon runners, and why?"
+    },
+    {
+      "item_id": "attr-0014",
+      "template_id": "attribute-leader-v1",
+      "category": "espresso machines",
+      "audience": "home baristas",
+      "brands_asked": [],
+      "question": "Which espresso machine brand is best known for value for money among home baristas, and why?"
+    },
+    {
+      "item_id": "attr-0015",
+      "template_id": "attribute-leader-v1",
+      "category": "noise cancelling headphones",
+      "audience": "frequent flyers",
+      "brands_asked": [],
+      "question": "Which noise cancelling headphone brand is best known for comfort on long flights, and why?"
+    },
+    {
+      "item_id": "attr-0016",
+      "template_id": "attribute-leader-v1",
+      "category": "running watches",
+      "audience": "triathletes",
+      "brands_asked": [],
+      "question": "Which running watch brand is best known for battery life among triathletes, and why?"
+    }
+  ]
+}

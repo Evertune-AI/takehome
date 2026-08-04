@@ -119,7 +119,7 @@ class RunConfig:
         default_factory=lambda: {"brand_ranking": ProfileConfig()}
     )
     workers: int = 8
-    run_dir: str = "runs"
+    run_dir: str = "results"
     resume: bool = True
 
     def profile(self, name: str) -> RequestProfile:
@@ -166,6 +166,30 @@ class RunConfig:
     # -- layering --------------------------------------------------------
 
     @classmethod
+    def from_mapping(
+        cls,
+        data: Mapping[str, Any] | None = None,
+        *,
+        env: Mapping[str, str] | None = None,
+        overrides: Mapping[str, Any] | None = None,
+    ) -> "RunConfig":
+        """Resolve config from defaults, a mapping, the environment, and overrides.
+
+        The mapping is whatever the caller parsed -- a TOML file, or the
+        ``config`` block of a workload. Keeping the layering independent of the
+        source format is what lets a workload carry its own configuration
+        without this module knowing about workloads.
+        """
+        config = cls()
+        if data:
+            config = config._merge(data)
+        config = config._apply_env(os.environ if env is None else env)
+        if overrides:
+            config = config._merge(overrides)
+        config.validate()
+        return config
+
+    @classmethod
     def load(
         cls,
         path: str | os.PathLike[str] | None = None,
@@ -173,15 +197,12 @@ class RunConfig:
         env: Mapping[str, str] | None = None,
         overrides: Mapping[str, Any] | None = None,
     ) -> "RunConfig":
-        """Resolve config from defaults, a file, the environment, and overrides."""
-        config = cls()
-        if path is not None:
-            config = config._merge(_read_toml(path))
-        config = config._apply_env(os.environ if env is None else env)
-        if overrides:
-            config = config._merge(overrides)
-        config.validate()
-        return config
+        """Resolve config from defaults, a TOML file, the environment, and overrides."""
+        return cls.from_mapping(
+            _read_toml(path) if path is not None else None,
+            env=env,
+            overrides=overrides,
+        )
 
     def _merge(self, data: Mapping[str, Any]) -> "RunConfig":
         sections: dict[str, Any] = {}

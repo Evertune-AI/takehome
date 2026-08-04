@@ -10,10 +10,14 @@ same executor, provider, regulator and retry policy, because a load test
 against a separate code path measures something we do not ship.
 
     # See what a run would do, and what it would cost. Issues nothing.
-    python pipeline_run.py --work workloads/geo_sample.jsonl
+    python pipeline_run.py --work workloads/geo_sample.json
 
     # Actually issue it.
-    python pipeline_run.py --work workloads/geo_sample.jsonl --confirm
+    python pipeline_run.py --work workloads/geo_sample.json --confirm
+
+A workload carries its own configuration, so one file fully describes an
+experiment and there is no second file to remember. CLI flags still override
+it, for sweeping a single dimension without editing the workload.
 
 Dry-run is the default deliberately. Every request costs money and the cheapest
 way to discover a misconfigured batch is before it is issued rather than from
@@ -32,6 +36,7 @@ from typing import Any, Iterator
 
 from config.descriptor import RunDescriptor, new_batch_id
 from config.schema import RunConfig
+from config.workload import Workload
 from engine.executor import ExecutionProgress, Executor
 from engine.ledger import RunLedger, completed_item_ids
 from engine.regulator import FixedRegulator, OpenRegulator
@@ -51,57 +56,6 @@ PRICE_PER_MTOK_OUTPUT = 2.50
 #: Used only to size the dry-run estimate before anything has been observed.
 ASSUMED_BILLED_OUTPUT_TOKENS = 867
 ASSUMED_INPUT_TOKENS = 30
-
-
-def load_work_items(path: str | Path, *, limit: int | None = None) -> list[WorkItem]:
-    """Read a JSONL work list.
-
-    One object per line, ``item_id`` and ``question`` required. Anything not
-    recognised as a field of :class:`WorkItem` is carried through into
-    ``extra`` and lands in the record, so a corpus can bring its own
-    dimensions without this file knowing about them.
-    """
-    known = {
-        "item_id", "question", "profile", "system_prompt",
-        "template_id", "category", "audience", "brands_asked",
-    }
-    items: list[WorkItem] = []
-    with open(path, "r", encoding="utf-8") as handle:
-        for lineno, line in enumerate(handle, start=1):
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            try:
-                data = json.loads(line)
-            except json.JSONDecodeError as exc:
-                raise ValueError(f"{path}:{lineno}: not valid JSON: {exc}") from exc
-            missing = {"item_id", "question"} - set(data)
-            if missing:
-                raise ValueError(f"{path}:{lineno}: missing {sorted(missing)}")
-
-            extra = {k: v for k, v in data.items() if k not in known}
-            items.append(
-                WorkItem(
-                    item_id=str(data["item_id"]),
-                    question=data["question"],
-                    profile=data.get("profile", "default"),
-                    system_prompt=data.get("system_prompt"),
-                    template_id=data.get("template_id"),
-                    category=data.get("category"),
-                    audience=data.get("audience"),
-                    brands_asked=list(data.get("brands_asked") or []),
-                    extra=extra,
-                )
-            )
-            if limit and len(items) >= limit:
-                break
-
-    duplicates = len(items) - len({i.item_id for i in items})
-    if duplicates:
-        # Resume keys on item_id, so duplicates would make it ambiguous which
-        # record stands for which request.
-        raise ValueError(f"{path}: {duplicates} duplicate item_id(s)")
-    return items
 
 
 def estimate(items: list[WorkItem], skipped: int) -> dict[str, Any]:
@@ -148,17 +102,19 @@ def print_progress(progress: ExecutionProgress) -> None:
 
 
 async def run(args: argparse.Namespace) -> int:
-    config = RunConfig.load(args.config, overrides=_overrides(args))
-    items = load_work_items(args.work, limit=args.limit)
+    workload = Workload.load(args.work, limit=args.limit, overrides=_overrides(args))
+    config = workload.config
+    items = workload.items
 
-    run_name = args.run or Path(args.work).stem
-    run_dir = Path(config.run_dir) / run_name
+    run_dir = Path(config.run_dir) / (args.run or workload.name)
     already_done = completed_item_ids(run_dir) if config.resume else set()
     skipped = sum(1 for item in items if item.item_id in already_done)
     plan = estimate(items, skipped)
 
-    print(f"work        {args.work}  ({len(items)} items)")
-    print(f"run dir     {run_dir}")
+    print(f"workload    {workload.path}  ({len(items)} requests)")
+    if workload.description:
+        print(f"            {workload.description}")
+    print(f"results     {run_dir}")
     print(f"resume      {config.resume}  (skipping {skipped} already complete)")
     print(f"provider    {config.provider.model} @ {config.provider.location}")
     print(f"workers     {config.workers}   pool {config.provider.max_concurrent}")
@@ -233,6 +189,11 @@ async def run(args: argparse.Namespace) -> int:
     descriptor.dispositions = dict(report.dispositions)
     descriptor.input_tokens = report.input_tokens
     descriptor.billed_output_tokens = report.billed_output_tokens
+    descriptor.notes["workload"] = {
+        "path": str(workload.path),
+        "name": workload.name,
+        "description": workload.description,
+    }
     descriptor.notes["execution"] = report.as_record()
     descriptor.finish()
     descriptor.write(run_dir)
@@ -320,10 +281,9 @@ def _overrides(args: argparse.Namespace) -> dict[str, Any]:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--work", required=True, help="JSONL work list")
-    parser.add_argument("--config", default=None, help="TOML config file")
-    parser.add_argument("--run", default=None, help="run directory name (default: work file stem)")
-    parser.add_argument("--limit", type=int, default=None, help="only the first N items")
+    parser.add_argument("--work", required=True, help="workload JSON file")
+    parser.add_argument("--run", default=None, help="results subfolder name (default: the workload's name)")
+    parser.add_argument("--limit", type=int, default=None, help="only the first N requests")
     parser.add_argument("--confirm", action="store_true", help="actually issue requests")
     parser.add_argument("--project", default=None)
     parser.add_argument("--location", default=None)

@@ -118,12 +118,13 @@ correctly, and one with reasoning disabled.
 **Dry run is the default.** Nothing is issued without `--confirm`.
 
 ```bash
-python pipeline_run.py --work workloads/geo_sample.jsonl --config config/example.toml
+python pipeline_run.py --work workloads/geo_sample.json
 ```
 
 ```
-work        workloads/geo_sample.jsonl  (16 items)
-run dir     runs/geo_sample
+workload    workloads/geo_sample.json  (16 requests)
+            Real-domain GEO corpus: brand rankings, head-to-head comparisons...
+results     results/geo_sample
 resume      True  (skipping 0 already complete)
 provider    gemini-2.5-flash @ us-central1
 workers     8   pool 8
@@ -136,18 +137,21 @@ dry run: nothing issued. Re-run with --confirm to spend quota.
 Then issue it:
 
 ```bash
-python pipeline_run.py --work workloads/geo_sample.jsonl --config config/example.toml --confirm
+python pipeline_run.py --work workloads/geo_sample.json --confirm
 ```
+
+A workload carries its own configuration, so there is no `--config` flag —
+one file fully describes an experiment. CLI flags still override it, for
+sweeping a single dimension without editing the file.
 
 ### Flags
 
 | Flag | Effect |
 |---|---|
-| `--work PATH` | JSONL work list (required) |
-| `--config PATH` | TOML config file |
+| `--work PATH` | Workload JSON file (required) |
 | `--confirm` | Actually issue requests |
-| `--run NAME` | Run directory name (default: work file stem) |
-| `--limit N` | Only the first N items |
+| `--run NAME` | Results subfolder name (default: the workload's name) |
+| `--limit N` | Only the first N requests |
 | `--concurrency N` | Max in flight — sets **both** the pool and the regulator |
 | `--token-budget N` | Output tokens per minute |
 | `--workers N` | Worker tasks |
@@ -182,15 +186,35 @@ already paid for. The run is resumable afterwards.
 
 ## 5. Writing a workload
 
-JSONL, one object per line. `item_id` and `question` are required; everything
-else is optional and anything unrecognised is carried through into the record
-for analysis to group on.
+A workload is one JSON file that fully describes an experiment: the
+configuration it runs at, then the requests. Hand someone the file and they can
+reproduce your run exactly — there is no second file to remember, and no
+question about which settings were in force when the numbers were taken.
 
 ```json
-{"item_id":"rank-0001","profile":"brand_ranking","template_id":"top5-v1","category":"running shoes","audience":"marathon runners","brands_asked":["Nike","Hoka"],"system_prompt":"You are a market research assistant. Answer concisely.","question":"List the top 5 running shoe brands for marathon runners."}
+{
+  "name": "geo_sample",
+  "description": "what this experiment is for",
+  "config": {
+    "workers": 8,
+    "provider":  { "location": "us-central1", "max_concurrent": 32 },
+    "regulator": { "token_budget_per_min": 60000, "max_concurrent": 32 },
+    "profiles":  { "brand_ranking": { "thinking_budget": 1024 } }
+  },
+  "defaults": { "profile": "brand_ranking", "system_prompt": "You are a market research assistant." },
+  "requests": [
+    { "item_id": "rank-0001", "question": "List the top 5 running shoe brands...",
+      "template_id": "top5-v1", "category": "running shoes", "brands_asked": ["Nike", "Hoka"] }
+  ]
+}
 ```
 
-| Field | Purpose |
+Only `requests` is required. `config` takes the same keys as
+`config/example.toml`, which is kept as a documented template to copy from.
+`defaults` supplies fields every request shares, so a system prompt is written
+once rather than once per line, and any request can override them.
+
+| Request field | Purpose |
 |---|---|
 | `item_id` | Identity. Resume keys on it, so duplicates are rejected |
 | `question` | The prompt |
@@ -198,22 +222,33 @@ for analysis to group on.
 | `system_prompt` | System instruction |
 | `template_id` | Traces a systematic refusal or clipping rate back to a template |
 | `category`, `audience`, `brands_asked` | Domain context, passed through |
-| *anything else* | Carried into the record verbatim |
+| *anything else* | Carried into the observation record verbatim |
 
-`workloads/geo_sample.jsonl` is a 16-item real-domain corpus — real brands,
+Malformed files fail with the offending element named — `requests[3] missing
+['question']`, `unknown top-level keys ['reqests']` — rather than being
+silently half-read.
+
+`workloads/geo_sample.json` is a 16-request real-domain corpus: real brands,
 real categories, three template shapes. **It is a stand-in for the production
-corpus, not a generator.** Use real prompts: reasoning length depends on how
+corpus, not a generator.** Use real prompts — reasoning length depends on how
 hard the model finds the question, so invented prompts of the right token
 length still cost and take the wrong amount.
+
+One tradeoff worth knowing: a JSON array is parsed whole, where JSONL could be
+streamed. At GEO scale that is comfortable (100k requests is roughly 30MB), but
+a corpus large enough to strain memory would want its requests back in a
+separate streamable file.
 
 ---
 
 ## 6. Configuration
 
-Layered, lowest precedence first: dataclass defaults → TOML file →
-environment → CLI flags.
+Layered, lowest precedence first: code defaults → the workload's `config`
+block → environment → CLI flags.
 
-`config/example.toml` ships every default made explicit. Copy and edit it.
+Configuration normally lives inside the workload file (§5). `config/example.toml`
+is kept as a documented template of every available key — copy its contents into
+a workload's `config` block.
 
 ```toml
 workers = 8
@@ -250,9 +285,9 @@ to the expected answer alone returns empty HTTP 200s.
 ## 7. Reading the results
 
 ```
-runs/<name>/observations-0.jsonl   one object per request: outcome, timings, cost
-runs/<name>/responses-0.jsonl      one object per request: the answer text
-runs/<name>/run.json               config snapshot, environment, run report
+results/<name>/observations-0.jsonl   one object per request: outcome, timings, cost
+results/<name>/responses-0.jsonl      one object per request: the answer text
+results/<name>/run.json               config snapshot, environment, run report
 ```
 
 **Two streams, not one file per request.** Sixteen requests give sixteen
@@ -276,7 +311,7 @@ Rejoin them on `(batch_id, item_id)`:
 
 ```python
 from engine.ledger import join_run
-for row in join_run("runs/geo_sample"):
+for row in join_run("results/geo_sample"):
     ...   # observation fields plus `answer`
 ```
 
@@ -291,7 +326,7 @@ python -c "
 import sys; sys.path.insert(0,'.')
 from engine.ledger import read_run
 from collections import Counter
-recs = list(read_run('runs/geo_sample'))
+recs = list(read_run('results/geo_sample'))
 print(Counter(r['disposition'] for r in recs))
 print('billed', sum(r['billed_output_tokens'] for r in recs))
 "
@@ -304,7 +339,7 @@ SELECT profile,
        count(*) FILTER (WHERE disposition = 'complete') AS complete,
        count(*) FILTER (WHERE disposition = 'clipped')  AS clipped,
        quantile_cont(elapsed_ms, 0.95)                  AS p95
-FROM 'runs/*/observations-*.jsonl'
+FROM 'results/*/observations-*.jsonl'
 GROUP BY profile;
 ```
 
@@ -335,7 +370,7 @@ you hit. Vary one thing at a time against the same workload:
 
 ```bash
 for c in 4 8 16 32 64; do
-  python pipeline_run.py --work workloads/geo_sample.jsonl \
+  python pipeline_run.py --work workloads/geo_sample.json \
       --run "sweep-c$c" --concurrency $c --token-budget 10000000 --confirm
 done
 ```

@@ -2,6 +2,7 @@
 
 ``schema``      typed config, layered from defaults / file / env / overrides
 ``descriptor``  what produced a run, snapshotted beside its records
+``workload``    one file describing an experiment: config plus requests
 """
 
 from .descriptor import (
@@ -12,6 +13,7 @@ from .descriptor import (
     new_batch_id,
     utc_now,
 )
+from .workload import Workload, WorkloadError
 from .schema import (
     ProfileConfig,
     ProviderConfig,
@@ -29,6 +31,8 @@ __all__ = [
     "RetryConfig",
     "RunConfig",
     "RunDescriptor",
+    "Workload",
+    "WorkloadError",
     "environment_snapshot",
     "new_batch_id",
     "utc_now",
