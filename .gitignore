@@ -225,3 +225,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Scratch drafts of the write-up, not part of the deliverable
+*copy.md
