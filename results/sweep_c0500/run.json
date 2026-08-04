@@ -1,0 +1,176 @@
+{
+  "batch_id": "2026-08-04T03:24:40Z-a0967f08",
+  "config": {
+    "provider": {
+      "project": null,
+      "location": "us-central1",
+      "model": "gemini-2.5-flash",
+      "max_concurrent": 500,
+      "max_keepalive": 500,
+      "timeout_s": 120.0
+    },
+    "regulator": {
+      "token_budget_per_min": 1000000000,
+      "max_concurrent": 500,
+      "burst_seconds": 600.0
+    },
+    "retry": {
+      "max_attempts": 1,
+      "deadline_s": 300.0,
+      "base_delay_s": 0.5,
+      "max_delay_s": 30.0
+    },
+    "ledger": {
+      "observations": true,
+      "responses": false,
+      "queue_size": 16384,
+      "batch_max": 256
+    },
+    "profiles": {
+      "brand_ranking": {
+        "projected_output_tokens": 600,
+        "thinking_budget": 1024,
+        "output_margin_tokens": 256,
+        "min_expected_chars": 32,
+        "temperature": 0.0,
+        "max_output_tokens": null
+      },
+      "short": {
+        "projected_output_tokens": 600,
+        "thinking_budget": 0,
+        "output_margin_tokens": 256,
+        "min_expected_chars": 16,
+        "temperature": 0.0,
+        "max_output_tokens": -1
+      }
+    },
+    "workers": 500,
+    "run_dir": "results",
+    "resume": true
+  },
+  "environment": {
+    "python": "3.14.6",
+    "platform": "Windows-11-10.0.26200-SP0",
+    "hostname": "Lighthouse",
+    "cpu_count": 24,
+    "git_revision": "9a4ecd6-dirty",
+    "packages": {
+      "google-genai": "2.14.0",
+      "httpx": "0.28.1",
+      "google-auth": "2.56.2"
+    }
+  },
+  "descriptor_version": 1,
+  "started_at": "2026-08-04T03:24:40.331Z",
+  "finished_at": "2026-08-04T03:25:02.307Z",
+  "items_total": 1000,
+  "items_skipped": 0,
+  "items_attempted": 1000,
+  "dispositions": {
+    "complete": 1000
+  },
+  "billed_output_tokens": 185470,
+  "input_tokens": 28701,
+  "preflight": {
+    "credentials_ms": 0.0,
+    "refresh_ms": 74.29440005216748,
+    "probe_ms": 367.74539994075894
+  },
+  "notes": {
+    "workload": {
+      "path": "workloads\\sweep_c0500.json",
+      "name": "sweep_c0500",
+      "description": "Concurrency sweep, level 500. Real GEO prompts replayed, reasoning disabled for short cheap requests, harness limits removed and retries off so any ceiling reached is a real one."
+    },
+    "execution": {
+      "batch_id": "2026-08-04T03:24:40Z-a0967f08",
+      "items_total": 1000,
+      "items_skipped": 0,
+      "items_attempted": 1000,
+      "dispositions": {
+        "complete": 1000
+      },
+      "completion_rate": 1.0,
+      "clipped_rate": 0.0,
+      "throughput_rps": 45.5158,
+      "duration_s": 21.97,
+      "input_tokens": 28701,
+      "billed_output_tokens": 185470,
+      "cached_input_tokens": 0,
+      "retried": 0,
+      "latency_ms": {
+        "count": 1000,
+        "elapsed_p50": 6374.399,
+        "elapsed_p95": 13311.255,
+        "elapsed_p99": 14942.761,
+        "elapsed_max": 18350.766,
+        "upstream_p50": 6374.378,
+        "upstream_p95": 13311.232,
+        "dispatch_p95": 6535.069,
+        "gate_p95": 0.006
+      },
+      "time_breakdown": {
+        "waiting_upstream_ms": 6647769.02,
+        "queued_for_worker_ms": 1815418.529,
+        "gated_by_budget_ms": 4.393,
+        "decoding_ms": 11.45,
+        "writing_ms": 16.477,
+        "other_overhead_ms": 14.349,
+        "total_ms": 8463234.218,
+        "shares": {
+          "waiting_upstream_ms": 0.785488,
+          "queued_for_worker_ms": 0.214506,
+          "gated_by_budget_ms": 1e-06,
+          "decoding_ms": 1e-06,
+          "writing_ms": 2e-06,
+          "other_overhead_ms": 2e-06
+        }
+      },
+      "telemetry": {
+        "samples": 22,
+        "duration_s": 21.97,
+        "have_process_metrics": true,
+        "sampled_off_thread": true,
+        "loop_lag_ms_mean": 218.539,
+        "loop_lag_ms_p95": 999.789,
+        "loop_lag_ms_max": 1374.559,
+        "active_tasks_max": 508,
+        "in_flight_max": 500,
+        "cpu_percent_mean": 70.5,
+        "cpu_percent_max": 104.4,
+        "rss_mb_max": 218.65,
+        "open_descriptors_max": 767,
+        "descriptor_limit": null,
+        "disk_write_kb_s_max": 158.3,
+        "requests_per_s_max": 173.512,
+        "output_tokens_per_s_max": 42923.306,
+        "warnings": [
+          "event loop lag peaked at 1375ms (threshold 250ms): this process was the constraint for part of the run, so latency measured here includes our own scheduling delay and is not purely the vendor's"
+        ]
+      },
+      "regulator": {
+        "issued": 1000,
+        "settled": 1000,
+        "throttle_signals": 0,
+        "projected_tokens": 398035,
+        "actual_tokens": 185470,
+        "projection_error": 0.466,
+        "mean_gate_delay_ms": 0.004,
+        "max_gate_delay_ms": 0.06
+      },
+      "ledger": {
+        "persisting": true,
+        "observations": {
+          "records": 1000,
+          "bytes": 779005,
+          "batches": 323
+        },
+        "responses": null,
+        "total_bytes": 779005
+      },
+      "stopped_early": false
+    }
+  },
+  "duration_s": 21.976,
+  "completion_rate": 1.0
+}

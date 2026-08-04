@@ -246,3 +246,162 @@ def grouped_latency(groups: Mapping[str, Mapping[str, Any]], out: Path,
 
 
 __all__ = ["breakdown", "grouped_latency", "latency", "timeseries"]
+
+
+# -- sweep comparison ----------------------------------------------------
+
+
+def _levels_axis(ax: Any, levels: Sequence[Mapping[str, Any]]) -> list[int]:
+    """Log x axis labelled with the actual levels, not decade ticks."""
+    xs = [level["concurrency"] for level in levels]
+    ax.set_xscale("log")
+    ax.set_xticks(xs)
+    # Rotated: on a log axis 500/750/1000 sit close enough to run together.
+    ax.set_xticklabels([str(x) for x in xs], fontsize=7, rotation=45, ha="right")
+    ax.minorticks_off()
+    return xs
+
+
+def sweep_overview(levels: Sequence[Mapping[str, Any]], out: Path) -> Path:
+    """Six panels against concurrency. Separate axes, never two scales on one.
+
+    The panels are ordered to be read as an argument: throughput stops rising,
+    latency takes off, and CPU and loop lag say whose fault that is.
+    """
+    fig, axes = _figure(3, 2, 9.0)
+    fig.suptitle(
+        "Concurrency sweep — where throughput stops and what starts costing",
+        color=INK, fontsize=12, x=0.01, ha="left",
+    )
+
+    def col(name: str) -> list[float]:
+        return [level[name] for level in levels]
+
+    healthy = [l for l in levels if not l.get("degraded")]
+    marker = max(healthy, key=lambda l: l["concurrency"]) if healthy else levels[0]
+
+    ax = axes[0][0]
+    xs = _levels_axis(ax, levels)
+    ax.plot(xs, col("throughput_rps"), color=SERIES[0], linewidth=2, marker="o",
+            markersize=5, label="sustained")
+    ax.plot(xs, col("peak_rps"), color=SERIES[1], linewidth=2, marker="o",
+            markersize=5, linestyle="--", label="peak instantaneous")
+    # The last level that had not degraded -- not the fastest, which paid
+    # several times the latency for the same work.
+    ax.axvline(marker["concurrency"], color=INK_MUTED, linewidth=1, linestyle=":")
+    ax.annotate(
+        f"last healthy: {marker['concurrency']}\n{marker['throughput_rps']:.0f} req/s",
+        (marker["concurrency"], marker["throughput_rps"]), color=INK_MUTED,
+        fontsize=8, xytext=(-58, 14), textcoords="offset points",
+    )
+    # Degraded levels shaded, so the healthy band is visible at a glance.
+    degraded = [level["concurrency"] for level in levels if level.get("degraded")]
+    if degraded:
+        ax.axvspan(min(degraded) * 0.85, max(degraded) * 1.15,
+                   color=STATUS["clipped"], alpha=0.10, zorder=0)
+    _style(ax, title="Throughput", ylabel="requests/second")
+    ax.legend(frameon=False, fontsize=8, labelcolor=INK_MUTED, loc="upper left")
+
+    # p50/p95/p99 share a unit, so one panel is correct here.
+    ax = axes[0][1]
+    xs = _levels_axis(ax, levels)
+    for name, label, colour in (("p50_ms", "p50", SERIES[0]),
+                                ("p95_ms", "p95", SERIES[1]),
+                                ("p99_ms", "p99", SERIES[4])):
+        ax.plot(xs, col(name), color=colour, linewidth=2, marker="o",
+                markersize=5, label=label)
+    ax.set_yscale("log")
+    _style(ax, title="End-to-end latency", ylabel="ms (log)")
+    ax.legend(frameon=False, fontsize=8, labelcolor=INK_MUTED, loc="upper left")
+
+    ax = axes[1][0]
+    xs = _levels_axis(ax, levels)
+    ax.plot(xs, col("cpu_max"), color=SERIES[3], linewidth=2, marker="o", markersize=5)
+    # One core is the budget for Python work: the GIL means a second core
+    # cannot help, so this line is the wall rather than a milestone.
+    ax.axhline(100, color=STATUS["prompt_blocked"], linewidth=1.5, linestyle="--")
+    ax.annotate("one core — the GIL ceiling", (xs[0], 100), color=INK_MUTED,
+                fontsize=8, xytext=(2, 4), textcoords="offset points")
+    _style(ax, title="Peak process CPU", ylabel="%")
+
+    ax = axes[1][1]
+    xs = _levels_axis(ax, levels)
+    ax.plot(xs, col("loop_lag_max_ms"), color=SERIES[4], linewidth=2, marker="o",
+            markersize=5)
+    ax.axhline(250, color=STATUS["clipped"], linewidth=1.5, linestyle="--")
+    ax.annotate("250ms warn threshold", (xs[0], 250), color=INK_MUTED, fontsize=8,
+                xytext=(2, 4), textcoords="offset points")
+    ax.set_yscale("symlog", linthresh=1)
+    # symlog renders a negative half by default, which a duration cannot have.
+    ax.set_ylim(bottom=0)
+    _style(ax, title="Peak event loop lag  (high = we are the constraint)",
+           ylabel="ms (symlog)")
+
+    ax = axes[2][0]
+    xs = _levels_axis(ax, levels)
+    ax.plot(xs, col("peak_out_tok_s"), color=SERIES[2], linewidth=2, marker="o",
+            markersize=5)
+    _style(ax, title="Peak billed output tokens/second", ylabel="tokens/s",
+           xlabel="configured concurrency")
+
+    # Where the time went, as a share, stacked per level.
+    ax = axes[2][1]
+    bottom = [0.0] * len(levels)
+    for key, label, colour in (("share_upstream", "waiting on Vertex", SERIES[0]),
+                               ("share_queued", "queued for a worker", SERIES[1]),
+                               ("share_gated", "held by our budget", SERIES[2])):
+        values = [level[key] * 100 for level in levels]
+        ax.bar(range(len(levels)), values, bottom=bottom, color=colour,
+               edgecolor=SURFACE, linewidth=2, label=label, width=0.7)
+        bottom = [b + v for b, v in zip(bottom, values)]
+    ax.set_xticks(range(len(levels)),
+                  [str(level["concurrency"]) for level in levels], fontsize=7)
+    ax.set_ylim(0, 100)
+    _style(ax, title="Where request-seconds went", ylabel="% of total",
+           xlabel="configured concurrency")
+    ax.legend(frameon=False, fontsize=8, labelcolor=INK_MUTED,
+              loc="lower center", bbox_to_anchor=(0.5, -0.42), ncol=3)
+
+    return _save(fig, out)
+
+
+def sweep_outcomes(levels: Sequence[Mapping[str, Any]], out: Path) -> Path:
+    """How requests resolved at each level, and what memory cost."""
+    fig, axes = _figure(1, 2, 3.6)
+    fig.suptitle("Concurrency sweep — outcomes", color=INK, fontsize=12,
+                 x=0.01, ha="left")
+
+    names = sorted({d for level in levels for d in level["dispositions"]},
+                   key=lambda d: (d != "complete", d))
+    ax = axes[0]
+    bottom = [0.0] * len(levels)
+    for disposition in names:
+        values = [
+            level["dispositions"].get(disposition, 0) / max(1, level["requests"]) * 100
+            for level in levels
+        ]
+        ax.bar(range(len(levels)), values, bottom=bottom,
+               color=STATUS.get(disposition, INK_MUTED), edgecolor=SURFACE,
+               linewidth=2, label=disposition, width=0.7)
+        bottom = [b + v for b, v in zip(bottom, values)]
+    ax.set_xticks(range(len(levels)),
+                  [str(level["concurrency"]) for level in levels], fontsize=7)
+    ax.set_ylim(0, 100)
+    _style(ax, title="Dispositions", ylabel="% of requests",
+           xlabel="configured concurrency")
+    # Below the plot: at ~100% complete the bars fill the panel and a legend
+    # inside them sits on top of the data.
+    ax.legend(frameon=False, fontsize=8, labelcolor=INK_MUTED,
+              loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=4)
+
+    ax = axes[1]
+    xs = _levels_axis(ax, levels)
+    ax.plot(xs, [level["rss_max_mb"] for level in levels], color=SERIES[2],
+            linewidth=2, marker="o", markersize=5)
+    _style(ax, title="Peak resident memory", ylabel="MB",
+           xlabel="configured concurrency")
+
+    return _save(fig, out)
+
+
+__all__ = __all__ + ["sweep_outcomes", "sweep_overview"]

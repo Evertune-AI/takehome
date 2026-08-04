@@ -1,6 +1,7 @@
 # Gemini 2.5 Flash on Vertex — findings
 
-**Status:** in progress. Experiments are being run; §7 is where the results will land.
+**Status:** first sweep complete. Headline in §7.3; the harness that produced it is
+§3–§6.
 
 Companion documents: [DESIGN.md](DESIGN.md) for the reasoning behind the
 architecture, [RUNNING.md](RUNNING.md) for how to operate the harness.
@@ -404,4 +405,110 @@ Full operating detail, including troubleshooting, is in
 
 ## 7. Experiments
 
-*To be filled in.*
+### 7.1 Concurrency sweep
+
+Ten levels, 9,200 requests, one process. Identical in every respect except
+concurrency: harness limits removed (token budget effectively infinite,
+`workers = permits = pool = level`), retries off so vendor pushback is visible
+undisguised, no output cap so nothing truncates, reasoning disabled so requests
+are short and *concurrency* is what is under test.
+
+Regenerate everything below with:
+
+```bash
+python scripts/compare.py results/sweep_c* --charts
+```
+
+| level | reqs | dur_s | req/s | p50 | p95 | p99 | p95/base | cpu% | lag_ms | rss | 429s | state |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 50 | 86.2 | 0.58 | 1561 | 3426 | 3954 | 1.0× | 6 | 0 | 122 | 0 | ok |
+| 10 | 100 | 19.4 | 5.16 | 1611 | 3719 | 4162 | 1.1× | 8 | 1 | 125 | 0 | ok |
+| 25 | 150 | 17.5 | 8.57 | 1570 | 3737 | 6138 | 1.1× | 14 | 0 | 128 | 0 | ok |
+| 50 | 250 | 15.1 | 16.52 | 1565 | 3635 | 9050 | 1.1× | 23 | 0 | 132 | 0 | ok |
+| 100 | 400 | 14.3 | 27.98 | 1539 | 3639 | 8338 | 1.1× | 30 | 1 | 142 | 0 | ok |
+| **250** | 750 | 14.2 | **52.92** | **1607** | 3645 | 7491 | 1.1× | 59 | 7 | 169 | 0 | **ok — last healthy** |
+| 500 | 1000 | 22.0 | 45.52 | 6374 | 13311 | 14943 | 3.9× | **104** | **1375** | 219 | 0 | degraded |
+| 750 | 1500 | 28.0 | 53.63 | 11716 | 21629 | 25035 | 6.3× | 104 | 2998 | 289 | 0 | degraded |
+| 1000 | 2000 | 58.0 | 34.46 | 14783 | 34886 | 38233 | 10.2× | 116 | 2765 | 290 | 0 | degraded |
+| 2000 | 3000 | 62.6 | 47.90 | 23890 | 53907 | 56538 | 15.7× | 108 | 2748 | 364 | 0 | degraded |
+
+Degradation is the §6.3 predicate, not a judgement: completion below 99%, p95
+above 2× the concurrency-1 baseline, or throttling above 1%. Only the latency
+clause ever tripped.
+
+![sweep overview](results/sweep/sweep_overview.png)
+
+### 7.2 What the sweep found
+
+**The ceiling is ours, not Vertex's. Zero throttles across all 9,200
+requests** — not one 429, at any level, including 2,000 concurrent. Combined
+with the quota enumeration in §2 (no per-project quota exists for this model),
+the honest conclusion is that **we never located Vertex's limit.** We located
+our own, comfortably below it.
+
+**That limit is one CPU core.** CPU tracks concurrency almost linearly to 250
+(59%), then pins at 104–116% from 500 upward and stays there. 104% of one core
+is the GIL ceiling for a single Python process: a second core cannot help with
+Python bytecode, so this is a wall rather than a milestone.
+
+**Event loop lag is the smoking gun.** Below 250 it never exceeds 7ms. At 500
+it is 1,375ms and by 750 it is 2,998ms — the process spent whole seconds not
+servicing requests. Every latency figure at those levels therefore includes
+our own scheduling delay and is **not a measurement of Vertex**.
+
+**Throughput plateaus at ~53 req/s.** It rises cleanly to 52.9 at concurrency
+250, then goes 45.5 → 53.6 → 34.5 → 47.9 — noise around a flat line. Past 250,
+more concurrency buys latency and nothing else.
+
+**Latency past the knee is catastrophic.** p50 is flat at ~1,570ms through
+concurrency 250, then 6,374 → 11,716 → 14,783 → 23,890ms. At the top level a
+median request takes **15× the baseline**, for no additional work.
+
+**The fastest level is not the one to run**, which is why max-throughput is the
+wrong criterion. Concurrency 750 was nominally fastest at 53.6 req/s — against
+250's 52.9 — but paid p50 11,716ms versus 1,607ms. Seven times the latency for
+1.3% more throughput. The last *healthy* level is the number worth quoting.
+
+**Practically nothing failed.** 9,198 of 9,200 requests completed. Two
+`link_fault`s (0.02%), both at concurrency ≥1000, both connection-level — the
+only sign in the whole sweep of a resource limit being approached, and even
+then it is ours rather than the vendor's.
+
+![sweep outcomes](results/sweep/sweep_outcomes.png)
+
+**Memory is not a constraint yet** but grows super-linearly: 122MB at
+concurrency 1, 169MB at 250, 364MB at 2,000. Roughly 120KB per in-flight
+request at the top end.
+
+### 7.3 The number
+
+> **~53 requests/second sustained, at concurrency 250, on one process, with
+> p50 latency unchanged from the single-request baseline.**
+
+Everything above that concurrency is a worse deal on every axis. And this is a
+statement about **our client**, not about Vertex — pointing more processes at
+the same project may well go higher, and nothing in this sweep suggests
+otherwise, because the vendor never once pushed back.
+
+Two caveats on the number itself. It was taken with **reasoning disabled**, so
+it does not describe production: reasoning costs 3.4× the latency and 4.6× the
+tokens, which would roughly cut the request rate for the same token throughput.
+And it is **one sample at one time of day** — under dynamic shared quota,
+regional contention varies, so this is a reading rather than a constant.
+
+### 7.4 What I would do next
+
+1. **Multi-process.** The design deferred this pending evidence; the evidence
+   is now in. One process saturates a core at concurrency 500 while Vertex is
+   still not complaining, so the next question — can N processes reach N×53
+   req/s? — is both answerable and the highest-value thing to ask.
+2. **Repeat at several times of day.** Under DSQ a ceiling measured once is a
+   sample. Every number here was taken within one window.
+3. **Re-run with reasoning on**, which is what production does, to get a rate
+   that can actually be planned against.
+4. **Find where Vertex *does* push back**, which needs enough client capacity
+   to provoke it. That is the same problem as (1).
+5. **Profile the CPU.** Something is consuming a core at ~50 req/s, and 53
+   req/s of ~200-token JSON is not obviously a core's worth of work. TLS
+   handshakes, response decoding, and SDK model validation are the candidates,
+   and `decode_ms` is already recorded per request to narrow it down.
