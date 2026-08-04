@@ -240,8 +240,10 @@ question about which settings were in force when the numbers were taken.
 }
 ```
 
-Only `requests` is required. `config` takes the same keys as
-`config/example.toml`, which is kept as a documented template to copy from.
+Only `requests` is required. Every key `config` accepts is documented in
+`config/schema.py`, and the shipped workloads are the worked examples —
+`geo_sample.json` for a plain batch, `basic_no_persistence/sweep_c0250.json`
+for a load test.
 `defaults` supplies fields every request shares, so a system prompt is written
 once rather than once per line, and any request can override them.
 
@@ -277,32 +279,46 @@ separate streamable file.
 Layered, lowest precedence first: code defaults → the workload's `config`
 block → environment → CLI flags.
 
-Configuration normally lives inside the workload file (§5). `config/example.toml`
-is kept as a documented template of every available key — copy its contents into
-a workload's `config` block.
+Configuration lives inside the workload file (§5) — there is no separate
+config file and no `--config` flag. Copy a `config` block from one of the
+shipped workloads and edit it.
 
-```toml
-workers = 8
-run_dir = "runs"
-resume = true
+```jsonc
+"config": {
+  "workers": 8,
+  "run_dir": "results",
+  "resume": true,
 
-[provider]
-location = "us-central1"
-model = "gemini-2.5-flash"
-max_concurrent = 32        # sizes the HTTP connection pool
+  "provider": {
+    "location": "us-central1",
+    "model": "gemini-2.5-flash",
+    "max_concurrent": 32          // sizes the HTTP connection pool
+  },
 
-[regulator]
-token_budget_per_min = 60_000   # a spend control, not a vendor quota
-max_concurrent = 32
-burst_seconds = 10.0
+  "regulator": {
+    "token_budget_per_min": 60000, // a spend control, not a vendor quota
+    "max_concurrent": 32,
+    "burst_seconds": 10.0
+  },
 
-[profiles.brand_ranking]
-projected_output_tokens = 600
-thinking_budget = 1024     # 0 disables reasoning; null or -1 = model chooses
-output_margin_tokens = 256
-min_expected_chars = 32    # shorter than this counts as clipped
-temperature = 0.0
+  "ledger": {
+    "observations": true,          // off disables resume
+    "responses": true              // off keeps every metric at half the IO
+  },
+
+  "profiles": {
+    "brand_ranking": {
+      "projected_output_tokens": 600,
+      "thinking_budget": 1024,     // 0 disables reasoning; null or -1 = model chooses
+      "output_margin_tokens": 256,
+      "min_expected_chars": 32,    // shorter than this counts as clipped
+      "temperature": 0.0
+    }
+  }
+}
 ```
+
+(Shown with comments for explanation; real JSON has none.)
 
 Environment variables `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION` and
 `GEMINI_MODEL` override the file.

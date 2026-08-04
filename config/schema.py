@@ -6,22 +6,22 @@ object -- ``TransportConfig``, ``FlowBudget``, ``RetryPolicy``,
 file and the environment, and to hand back something that can be written into
 a run descriptor verbatim.
 
-**TOML rather than YAML**, a deviation from DESIGN.md 5.6. ``tomllib`` is in
-the standard library from 3.11, so this adds no dependency; it is read-only,
-so there is no ``yaml.load`` equivalent to get wrong; and it is typed, so
-``max_concurrent = "64"`` fails at parse rather than at the first comparison.
-Nothing in the layering depends on the format, so swapping it later is local.
+Layering, lowest precedence first: dataclass defaults, then the mapping a
+caller supplies, then the environment, then explicit overrides. Environment
+sits above the mapping because the environment is what differs between a
+laptop and CI; overrides sit above everything because they come from a CLI
+flag someone typed just now.
 
-Layering, lowest precedence first: dataclass defaults, then the file, then the
-environment, then explicit overrides. Environment sits above the file because
-the environment is what differs between a laptop and CI; overrides sit above
-everything because they come from a CLI flag someone typed just now.
+The mapping is whatever the caller parsed. In practice that is the ``config``
+block of a workload file (``config/workload.py``) -- an earlier version also
+read standalone TOML, but once a workload began carrying its own
+configuration nothing called that path, so it was removed rather than left as
+a second way to do the same thing.
 """
 
 from __future__ import annotations
 
 import os
-import tomllib
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Mapping
@@ -253,8 +253,8 @@ class RunConfig:
     ) -> "RunConfig":
         """Resolve config from defaults, a mapping, the environment, and overrides.
 
-        The mapping is whatever the caller parsed -- a TOML file, or the
-        ``config`` block of a workload. Keeping the layering independent of the
+        The mapping is whatever the caller parsed -- in practice the ``config``
+        block of a workload file. Keeping the layering independent of the
         source format is what lets a workload carry its own configuration
         without this module knowing about workloads.
         """
@@ -267,20 +267,6 @@ class RunConfig:
         config.validate()
         return config
 
-    @classmethod
-    def load(
-        cls,
-        path: str | os.PathLike[str] | None = None,
-        *,
-        env: Mapping[str, str] | None = None,
-        overrides: Mapping[str, Any] | None = None,
-    ) -> "RunConfig":
-        """Resolve config from defaults, a TOML file, the environment, and overrides."""
-        return cls.from_mapping(
-            _read_toml(path) if path is not None else None,
-            env=env,
-            overrides=overrides,
-        )
 
     def _merge(self, data: Mapping[str, Any]) -> "RunConfig":
         sections: dict[str, Any] = {}
@@ -333,10 +319,10 @@ class RunConfig:
 def _check_types(section: Any, path: str) -> None:
     """Fail with the offending key named, rather than deep in a comparison.
 
-    TOML is typed, but only in the sense that it distinguishes a string from an
-    integer -- nothing stops ``max_concurrent = "64"``. Without this the first
-    symptom is a ``TypeError`` from an unrelated comparison several layers
-    down, which tells an operator nothing about which line of their file to fix.
+    JSON distinguishes a string from a number, but nothing stops
+    ``"max_concurrent": "64"``. Without this the first symptom is a
+    ``TypeError`` from an unrelated comparison several layers down, which tells
+    an operator nothing about which line of their file to fix.
     """
     from dataclasses import fields
     from typing import Union, get_args, get_origin, get_type_hints
@@ -377,12 +363,6 @@ def _check_types(section: Any, path: str) -> None:
             )
 
 
-def _read_toml(path: str | os.PathLike[str]) -> dict[str, Any]:
-    target = Path(path)
-    if not target.exists():
-        raise FileNotFoundError(f"config file not found: {target}")
-    with open(target, "rb") as handle:
-        return tomllib.load(handle)
 
 
 __all__ = [

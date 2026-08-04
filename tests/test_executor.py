@@ -71,7 +71,7 @@ def items(n: int, profile: str = "brand_ranking") -> list[WorkItem]:
 
 
 async def run_executor(tmp_path, provider, *, config=None, n=10, **kwargs):
-    config = config or RunConfig.load(
+    config = config or RunConfig.from_mapping(
         env={}, overrides={"workers": 4, "run_dir": str(tmp_path), "resume": False}
     )
     # Pop before **kwargs is expanded, or these reach Executor.__init__.
@@ -175,7 +175,7 @@ class TestRegulatorIntegration:
             FlowBudget(token_budget_per_min=10**9, max_concurrent=3, burst_seconds=60),
             default_projection=1,
         )
-        config = RunConfig.load(
+        config = RunConfig.from_mapping(
             env={}, overrides={"workers": 16, "run_dir": str(tmp_path), "resume": False}
         )
         provider = FakeProvider(delay_s=0.01)
@@ -234,7 +234,7 @@ class TestTimingBreakdown:
             FlowBudget(token_budget_per_min=60_000, max_concurrent=2, burst_seconds=0.1),
             default_projection=100,
         )
-        config = RunConfig.load(
+        config = RunConfig.from_mapping(
             env={}, overrides={"workers": 2, "run_dir": str(tmp_path), "resume": False}
         )
         await run_executor(
@@ -257,7 +257,7 @@ class TestTimingBreakdown:
 
 class TestResume:
     async def test_completed_items_are_skipped(self, tmp_path):
-        config = RunConfig.load(
+        config = RunConfig.from_mapping(
             env={}, overrides={"workers": 2, "run_dir": str(tmp_path), "resume": True}
         )
         first = FakeProvider()
@@ -271,7 +271,7 @@ class TestResume:
         assert second.calls == []  # nothing reissued, nothing paid for twice
 
     async def test_transient_failures_are_reissued_on_resume(self, tmp_path):
-        config = RunConfig.load(
+        config = RunConfig.from_mapping(
             env={}, overrides={"workers": 2, "run_dir": str(tmp_path), "resume": True}
         )
         flaky = FakeProvider(
@@ -286,7 +286,7 @@ class TestResume:
         assert sorted(retry.calls) == ["q0", "q1", "q2"]
 
     async def test_resume_can_be_disabled(self, tmp_path):
-        config = RunConfig.load(
+        config = RunConfig.from_mapping(
             env={}, overrides={"workers": 2, "run_dir": str(tmp_path), "resume": False}
         )
         await run_executor(tmp_path, FakeProvider(), config=config, n=5)

@@ -15,9 +15,9 @@ question about which config was in force when the numbers were taken.
 }
 ```
 
-Only ``requests`` is required. ``config`` layers over the code defaults exactly
-as a TOML file would, and ``defaults`` supplies fields every request shares so
-a system prompt is written once rather than once per line.
+Only ``requests`` is required. ``config`` layers over the code defaults, and
+``defaults`` supplies fields every request shares so a system prompt is written
+once rather than once per line.
 
 **Tradeoff, stated rather than hidden.** A single JSON array must be parsed
 whole, where the previous JSONL could be streamed. At GEO scale this is
