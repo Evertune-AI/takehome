@@ -13,7 +13,7 @@ import pytest
 
 from config.schema import RunConfig
 from engine.executor import ExecutionProgress, Executor
-from engine.ledger import Ledger, read_records
+from engine.ledger import RunLedger, read_records, read_responses, read_run
 from engine.regulator import FixedRegulator, FlowBudget, OpenRegulator
 from engine.telemetry import HostTelemetry
 from engine.work import WorkItem
@@ -79,8 +79,11 @@ async def run_executor(tmp_path, provider, *, config=None, n=10, **kwargs):
     if work is None:
         work = items(n)
     regulator = kwargs.pop("regulator", OpenRegulator())
+    # Lane identity lives on the ledger, which owns the file naming.
+    lane_id = kwargs.pop("lane_id", 0)
+    ledger_kwargs = {k: kwargs.pop(k) for k in ("observations", "responses") if k in kwargs}
 
-    async with Ledger(tmp_path / "observations-0.jsonl") as ledger:
+    async with RunLedger(tmp_path, lane_id=lane_id, **ledger_kwargs) as ledger:
         executor = Executor(
             provider=provider,
             regulator=regulator,
@@ -105,7 +108,7 @@ class TestHappyPath:
         assert report.completed == 10
         assert report.completion_rate == 1.0
         assert len(provider.calls) == 10
-        assert len(list(read_records(tmp_path / "observations-0.jsonl"))) == 10
+        assert len(list(read_run(tmp_path))) == 10
 
     async def test_tokens_are_accumulated_across_the_run(self, tmp_path):
         report = await run_executor(tmp_path, FakeProvider(), n=10)
@@ -114,7 +117,7 @@ class TestHappyPath:
 
     async def test_records_carry_batch_and_lane_identity(self, tmp_path):
         await run_executor(tmp_path, FakeProvider(), n=3, lane_id=2)
-        record = next(iter(read_records(tmp_path / "observations-0.jsonl")))
+        record = next(iter(read_run(tmp_path)))
         assert record["batch_id"] == "test-batch"
         assert record["lane_id"] == 2
         assert record["enqueued_at"] is not None
@@ -143,7 +146,7 @@ class TestFailuresAreRecorded:
         provider = FakeProvider({"q1": lambda: _failed(Disposition.UPSTREAM_FAULT)})
         await run_executor(tmp_path, provider, n=5)
 
-        records = list(read_records(tmp_path / "observations-0.jsonl"))
+        records = list(read_run(tmp_path))
         assert {r["disposition"] for r in records} == {"complete", "upstream_fault"}
 
     async def test_clipped_rate_is_reported_in_its_own_right(self, tmp_path):
@@ -238,7 +241,7 @@ class TestTimingBreakdown:
             tmp_path, cheap, config=config, n=6, regulator=regulator
         )
 
-        records = list(read_records(tmp_path / "observations-0.jsonl"))
+        records = list(read_run(tmp_path))
         assert all("dispatch_delay_ms" in r for r in records)
         assert all("gate_delay_ms" in r for r in records)
         # The budget is tight, so something waited at the gate.
@@ -302,7 +305,7 @@ class TestControl:
         assert report.stopped_early is True
         assert report.items_attempted < 500
         # Whatever was issued is still on disk and still counted.
-        assert len(list(read_records(tmp_path / "observations-0.jsonl"))) == (
+        assert len(list(read_run(tmp_path))) == (
             report.items_attempted
         )
 

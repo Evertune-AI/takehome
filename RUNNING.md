@@ -250,8 +250,34 @@ to the expected answer alone returns empty HTTP 200s.
 ## 7. Reading the results
 
 ```
-runs/<name>/observations-0.jsonl   one JSON object per request
+runs/<name>/observations-0.jsonl   one object per request: outcome, timings, cost
+runs/<name>/responses-0.jsonl      one object per request: the answer text
 runs/<name>/run.json               config snapshot, environment, run report
+```
+
+**Two streams, not one file per request.** Sixteen requests give sixteen
+*lines* in each file. The `-0` is the worker index — one file per worker, so a
+future multi-process run adds `observations-1.jsonl` and so on.
+
+They are split because they are read for different reasons and differ greatly
+in size: on the measured runs the answer text was **51-54% of all bytes
+written**, and that share rises with output length. A load test that never
+looks at what the model said was paying roughly double the write bandwidth
+for it. Disabling the response stream keeps every performance number.
+
+Observations keep the grouping dimensions (`template_id`, `category`,
+`brands_asked`) because "which template is slowest" is a question about that
+file, plus `answer_chars` — how clipping shows up in aggregate, for one
+integer rather than a second file read. Responses carry only join keys, the
+text, and `disposition`, so mention counting can exclude truncated answers
+without a join.
+
+Rejoin them on `(batch_id, item_id)`:
+
+```python
+from engine.ledger import join_run
+for row in join_run("runs/geo_sample"):
+    ...   # observation fields plus `answer`
 ```
 
 `run.json` embeds the full resolved config, SDK versions, hostname and git

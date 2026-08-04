@@ -33,7 +33,7 @@ from typing import Any, Iterator
 from config.descriptor import RunDescriptor, new_batch_id
 from config.schema import RunConfig
 from engine.executor import ExecutionProgress, Executor
-from engine.ledger import Ledger, completed_item_ids
+from engine.ledger import RunLedger, completed_item_ids
 from engine.regulator import FixedRegulator, OpenRegulator
 from engine.telemetry import HostTelemetry
 from engine.work import WorkItem
@@ -207,7 +207,7 @@ async def run(args: argparse.Namespace) -> int:
     regulator = build_regulator(config)
 
     print(f"\nrunning  batch_id={batch_id}", flush=True)
-    async with Ledger(run_dir / "observations-0.jsonl") as ledger:
+    async with RunLedger(run_dir, lane_id=0) as ledger:
         executor = Executor(
             provider=provider,
             regulator=regulator,

@@ -18,10 +18,14 @@ from engine.ledger import (
     SCHEMA_VERSION,
     Ledger,
     LedgerClosed,
-    build_record,
+    RunLedger,
+    build_observation,
+    build_response,
     completed_item_ids,
+    join_run,
     ledger_paths,
     read_records,
+    read_responses,
     read_run,
 )
 from engine.work import WorkItem
@@ -45,7 +49,7 @@ def result(disposition: Disposition = Disposition.COMPLETE, **kwargs) -> Generat
 
 class TestRecordShape:
     def test_carries_identity_context_and_outcome(self):
-        record = build_record(
+        record = build_observation(
             item("item-000123", category="running shoes", audience="marathon runners",
                  brands_asked=["Brand A"], template_id="top5-v3"),
             result(),
@@ -63,7 +67,7 @@ class TestRecordShape:
         assert record["gate_delay_ms"] == 340.0
 
     def test_token_counts_stay_split(self):
-        record = build_record(item(), result(), batch_id="b", lane_id=0)
+        record = build_observation(item(), result(), batch_id="b", lane_id=0)
         assert record["visible_output_tokens"] == 168
         assert record["hidden_output_tokens"] == 699
         assert record["billed_output_tokens"] == 867
@@ -72,7 +76,7 @@ class TestRecordShape:
         assert "cost_usd" not in record
 
     def test_failures_are_recorded_with_partial_data(self):
-        record = build_record(
+        record = build_observation(
             item(),
             result(
                 Disposition.THROTTLED,
@@ -86,10 +90,12 @@ class TestRecordShape:
         )
         assert record["disposition"] == "throttled"
         assert record["fault_type"] == "ThrottleFault"
-        assert record["answer"] is None
+        # The text lives in the other stream; a failure has none anyway.
+        assert "answer" not in record
+        assert record["answer_chars"] == 0
 
     def test_extra_fields_pass_through(self):
-        record = build_record(
+        record = build_observation(
             item(extra={"experiment": "thinking_off"}), result(), batch_id="b", lane_id=0
         )
         assert record["experiment"] == "thinking_off"
@@ -101,7 +107,7 @@ class TestWriting:
         async with Ledger(path) as ledger:
             for i in range(5):
                 await ledger.write(
-                    build_record(item(f"item-{i}"), result(), batch_id="b", lane_id=0)
+                    build_observation(item(f"item-{i}"), result(), batch_id="b", lane_id=0)
                 )
 
         records = list(read_records(path))
@@ -112,9 +118,9 @@ class TestWriting:
         # A resumed run must not destroy the records that told it what to skip.
         path = tmp_path / "observations-0.jsonl"
         async with Ledger(path) as ledger:
-            await ledger.write(build_record(item("first"), result(), batch_id="b", lane_id=0))
+            await ledger.write(build_observation(item("first"), result(), batch_id="b", lane_id=0))
         async with Ledger(path) as ledger:
-            await ledger.write(build_record(item("second"), result(), batch_id="b", lane_id=0))
+            await ledger.write(build_observation(item("second"), result(), batch_id="b", lane_id=0))
 
         assert [r["item_id"] for r in read_records(path)] == ["first", "second"]
 
@@ -123,7 +129,7 @@ class TestWriting:
         async with Ledger(path, batch_max=64) as ledger:
             for i in range(200):
                 await ledger.write(
-                    build_record(item(f"item-{i}"), result(), batch_id="b", lane_id=0)
+                    build_observation(item(f"item-{i}"), result(), batch_id="b", lane_id=0)
                 )
             await ledger.drain()
             assert ledger.stats.written == 200
@@ -135,9 +141,9 @@ class TestWriting:
     async def test_stats_track_dispositions(self, tmp_path):
         path = tmp_path / "observations-0.jsonl"
         async with Ledger(path) as ledger:
-            await ledger.write(build_record(item("a"), result(), batch_id="b", lane_id=0))
+            await ledger.write(build_observation(item("a"), result(), batch_id="b", lane_id=0))
             await ledger.write(
-                build_record(item("b"), result(Disposition.CLIPPED), batch_id="b", lane_id=0)
+                build_observation(item("b"), result(Disposition.CLIPPED), batch_id="b", lane_id=0)
             )
             await ledger.drain()
             assert ledger.stats.dispositions["complete"] == 1
@@ -157,7 +163,7 @@ class TestWriting:
             await asyncio.gather(
                 *(
                     ledger.write(
-                        build_record(item(f"item-{i}"), result(), batch_id="b", lane_id=0)
+                        build_observation(item(f"item-{i}"), result(), batch_id="b", lane_id=0)
                     )
                     for i in range(100)
                 )
@@ -245,3 +251,118 @@ class TestResume:
         self._write(tmp_path, 0, [("a", "throttled")])
         # A caller who wants a strict "never reissue anything" resume.
         assert completed_item_ids(tmp_path, retryable=()) == {"a"}
+
+
+class TestSplitStreams:
+    """Observations and responses are separate files.
+
+    Split because they are read for different reasons and differ greatly in
+    size: answer text was 51% of total bytes on 165-token answers, and the
+    share rises with output length. A load test that never looks at the text
+    was paying roughly double the write bandwidth for it.
+    """
+
+    async def test_two_files_are_produced(self, tmp_path):
+        async with RunLedger(tmp_path) as ledger:
+            await ledger.record(item("a"), result(), batch_id="b")
+
+        assert (tmp_path / "observations-0.jsonl").exists()
+        assert (tmp_path / "responses-0.jsonl").exists()
+
+    async def test_answer_text_is_only_in_the_response_stream(self, tmp_path):
+        async with RunLedger(tmp_path) as ledger:
+            await ledger.record(item("a"), result(), batch_id="b")
+
+        observation = next(iter(read_run(tmp_path)))
+        response = next(iter(read_responses(tmp_path)))
+
+        assert "answer" not in observation
+        assert response["answer"] == "1. Brand A"
+        # Length survives in the observation: it is how clipping shows up in
+        # aggregate, and one integer is cheaper than reading the other file.
+        assert observation["answer_chars"] == len("1. Brand A")
+
+    async def test_response_stream_carries_disposition_for_filtering(self, tmp_path):
+        # So mention counting can exclude truncated answers without a join.
+        async with RunLedger(tmp_path) as ledger:
+            await ledger.record(item("a"), result(Disposition.CLIPPED), batch_id="b")
+
+        assert next(iter(read_responses(tmp_path)))["disposition"] == "clipped"
+
+    async def test_observations_keep_the_grouping_dimensions(self, tmp_path):
+        # "Which template is slowest" is a question about the observation file,
+        # so domain context stays there rather than moving with the text.
+        async with RunLedger(tmp_path) as ledger:
+            await ledger.record(
+                item("a", template_id="top5-v1", category="running shoes"),
+                result(),
+                batch_id="b",
+            )
+
+        observation = next(iter(read_run(tmp_path)))
+        assert observation["template_id"] == "top5-v1"
+        assert observation["category"] == "running shoes"
+
+    async def test_responses_can_be_disabled(self, tmp_path):
+        async with RunLedger(tmp_path, responses=False) as ledger:
+            await ledger.record(item("a"), result(), batch_id="b")
+
+        assert (tmp_path / "observations-0.jsonl").exists()
+        assert not (tmp_path / "responses-0.jsonl").exists()
+        assert len(list(read_run(tmp_path))) == 1
+
+    async def test_observations_can_be_disabled(self, tmp_path):
+        async with RunLedger(tmp_path, observations=False) as ledger:
+            await ledger.record(item("a"), result(), batch_id="b")
+
+        assert not (tmp_path / "observations-0.jsonl").exists()
+        assert len(list(read_responses(tmp_path))) == 1
+
+    async def test_both_can_be_disabled(self, tmp_path):
+        # Worth doing once, to confirm the ledger was never the bottleneck.
+        ledger = RunLedger(tmp_path, observations=False, responses=False)
+        async with ledger:
+            await ledger.record(item("a"), result(), batch_id="b")
+
+        assert ledger.persisting is False
+        assert list(tmp_path.iterdir()) == []
+
+    async def test_lane_id_names_both_files(self, tmp_path):
+        async with RunLedger(tmp_path, lane_id=3) as ledger:
+            await ledger.record(item("a"), result(), batch_id="b")
+
+        assert (tmp_path / "observations-3.jsonl").exists()
+        assert (tmp_path / "responses-3.jsonl").exists()
+        assert next(iter(read_run(tmp_path)))["lane_id"] == 3
+
+    async def test_streams_rejoin_on_batch_and_item(self, tmp_path):
+        async with RunLedger(tmp_path) as ledger:
+            for i in range(5):
+                await ledger.record(item(f"item-{i}"), result(), batch_id="b")
+
+        joined = list(join_run(tmp_path))
+        assert len(joined) == 5
+        assert all(j["answer"] == "1. Brand A" for j in joined)
+        assert all("elapsed_ms" in j for j in joined)
+
+    async def test_join_survives_a_missing_response_stream(self, tmp_path):
+        async with RunLedger(tmp_path, responses=False) as ledger:
+            await ledger.record(item("a"), result(), batch_id="b")
+
+        joined = list(join_run(tmp_path))
+        assert len(joined) == 1
+        assert joined[0]["answer"] is None
+
+    async def test_resume_reads_observations_not_responses(self, tmp_path):
+        # Resume must keep working when responses are switched off.
+        async with RunLedger(tmp_path, responses=False) as ledger:
+            await ledger.record(item("a"), result(), batch_id="b")
+
+        assert completed_item_ids(tmp_path) == {"a"}
+
+    async def test_disabled_streams_still_drain_and_close(self, tmp_path):
+        ledger = RunLedger(tmp_path, observations=False, responses=False)
+        await ledger.open()
+        await ledger.record(item("a"), result(), batch_id="b")
+        await ledger.drain()
+        await ledger.close()  # must not raise

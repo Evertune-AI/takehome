@@ -37,7 +37,7 @@ from typing import Any, Awaitable, Callable, Iterable, Sequence
 from llm.dispositions import Disposition
 from llm.result import GenerationResult
 
-from .ledger import Ledger, build_record, completed_item_ids
+from .ledger import RunLedger, completed_item_ids
 from .regulator import FlowRegulator
 from .telemetry import HostTelemetry, TelemetrySummary, percentile
 from .work import WorkItem
@@ -212,13 +212,12 @@ class Executor:
         *,
         provider: Any,
         regulator: FlowRegulator,
-        ledger: Ledger,
+        ledger: RunLedger,
         profile_for: ProfileResolver,
         batch_id: str,
         workers: int = 8,
         run_dir: str | Path = "runs",
         resume: bool = True,
-        lane_id: int = 0,
         telemetry: HostTelemetry | None = None,
         progress: ProgressHook | None = None,
         progress_every: int = 25,
@@ -232,7 +231,6 @@ class Executor:
         self._run_dir = Path(run_dir)
         self._resume = resume
         self._batch_id = batch_id
-        self._lane_id = lane_id
         self._telemetry = telemetry
         self._progress = progress
         self._progress_every = max(1, progress_every)
@@ -386,16 +384,13 @@ class Executor:
         dispatch_delay_ms: float,
         gate_delay_ms: float,
     ) -> None:
-        await self._ledger.write(
-            build_record(
-                item,
-                result,
-                batch_id=self._batch_id,
-                lane_id=self._lane_id,
-                enqueued_at=envelope.enqueued_wall,
-                dispatch_delay_ms=dispatch_delay_ms,
-                gate_delay_ms=gate_delay_ms,
-            )
+        await self._ledger.record(
+            item,
+            result,
+            batch_id=self._batch_id,
+            enqueued_at=envelope.enqueued_wall,
+            dispatch_delay_ms=dispatch_delay_ms,
+            gate_delay_ms=gate_delay_ms,
         )
 
         report = self._report
