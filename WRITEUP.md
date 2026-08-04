@@ -590,25 +590,69 @@ regional contention varies, so this is a reading rather than a constant.
 
 ### 7.4 What I would do next
 
-1. **Multi-process.** The design deferred this pending evidence; the evidence
+**Ordered by what I would actually do first, which is not the same as by
+ambition.** The first item is cheap and might make the third unnecessary.
+
+1. **Profile the core before spending anything on more of them.** Something
+   consumes a full core at ~50 req/s, and I do not know what. I ruled out the
+   obvious candidate by measurement: response deserialisation costs 0.018ms
+   each — SDK model validation is 87% of that, raw JSON parsing the rest —
+   which is 54,000 responses/second on one core, three orders of magnitude of
+   headroom. So it is not parsing.
+
+   The remaining suspects are all connection-related, and two configuration
+   findings point the same way. **`h2` is not installed**, so httpx runs
+   HTTP/1.1 and opens *one TCP connection per concurrent request* — 6,000
+   sockets and 6,000 TLS handshakes at the top level, where HTTP/2 would
+   multiplex them over a handful. And **`keepalive_expiry` is still httpx's
+   5-second default**: I sized `max_keepalive_connections` from config but
+   never touched the expiry, so any loop stall longer than five seconds
+   expires a wave of idle connections that then re-handshake together. The
+   observed ~7-second period in network bursts is consistent with that.
+
+   Half an hour with `py-spy` or `cProfile` on a concurrency-500 run would
+   settle it. Two possible outcomes, and both are worth knowing:
+
+   - **If TLS and connection setup dominate**, then `pip install h2` plus a
+     longer keepalive expiry may raise the single-core ceiling substantially,
+     for an afternoon's work rather than a week's. It would invalidate every
+     capacity number here — a different transport is a different experiment —
+     so the sweep would need re-running, but that is cheap.
+   - **If it is something else**, at least the multi-process work in (3) is
+     being done for a measured reason rather than a plausible one.
+
+   Building a process pool and then discovering a one-line config change would
+   have done it is the specific mistake this step exists to avoid.
+
+2. **Report the saturated-window rate, not the whole-run average.** The
+   headline understates itself: `throughput_rps` divides by total duration,
+   which includes ramp-up and drain, and at concurrency 250 that dilutes ~109
+   req/s down to the 52.9 reported — a factor of two. Little's law
+   (250 ÷ 1.607s ≈ 156 req/s) and the observed 165.7 peak both corroborate the
+   higher figure. This is a few lines in `compare.py`, and it should be done
+   together with (5) rather than instead of it: a better statistic over a run
+   that never sustained anything is still not a sustained rate.
+
+3. **Multi-process.** The design deferred this pending evidence; the evidence
    is now in. One process saturates a core at concurrency 500 while Vertex is
-   still not complaining, so the next question — can N processes reach N×53
-   req/s? — is both answerable and the highest-value thing to ask.
-2. **Repeat at several times of day.** Under DSQ a ceiling measured once is a
+   still not complaining, so the question — can N processes reach N× the rate?
+   — is both answerable and high value. The architecture is already shaped for
+   it: `lane_id` is on every record, the ledger writes one file per lane, and
+   both resume and analysis already glob across lanes. What is missing is a
+   coordinator to spawn the processes, split the work list, divide the token
+   budget, and aggregate progress. Worth doing *after* (1), not before.
+4. **Repeat at several times of day.** Under DSQ a ceiling measured once is a
    sample. Every number here was taken within one window.
-3. **Re-run with reasoning on**, which is what production does, to get a rate
-   that can actually be planned against.
-4. **Give each level enough requests to reach a steady state.** The top levels
+5. **Give each level enough requests to reach a steady state.** The top levels
    issued barely more requests than their concurrency, so they measured burst
    absorption rather than a sustained rate. 10× concurrency per level would
    fix it, at proportionate cost — or the arrival-rate driver, which imposes a
    rate rather than a queue depth.
-5. **Push past 6,000 to find where Vertex actually says stop.** We found the
+6. **Push past 6,000 to find where Vertex actually says stop.** We found the
    edge of its tolerance (0.07% refusals, non-monotonic) but not its limit, and
    reaching even that required driving our own client 36× past healthy. Doing
    this properly needs (1) — more client capacity, not more concurrency on one
    core.
-6. **Profile the CPU.** Something is consuming a core at ~50 req/s, and 53
-   req/s of ~200-token JSON is not obviously a core's worth of work. TLS
-   handshakes, response decoding, and SDK model validation are the candidates,
-   and `decode_ms` is already recorded per request to narrow it down.
+7. **Re-run with reasoning on**, which is what production does, to get a rate
+   that can actually be planned against. Everything above was measured with it
+   off, so none of these numbers describe the production workload.
