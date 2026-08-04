@@ -52,7 +52,7 @@ from llm.gemini import Gemini
 PRICE_PER_MTOK_INPUT = 0.30
 PRICE_PER_MTOK_OUTPUT = 2.50
 
-#: Measured in DESIGN.md 2.4: 168 visible + 699 reasoning for a ranking.
+#: Measured live: 168 visible + 699 reasoning tokens for a ranking.
 #: Used only to size the dry-run estimate before anything has been observed.
 ASSUMED_BILLED_OUTPUT_TOKENS = 867
 ASSUMED_INPUT_TOKENS = 30

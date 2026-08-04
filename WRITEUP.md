@@ -3,8 +3,7 @@
 **Status:** two fourteen-level sweeps complete, 58,400 requests. Headline in
 §7.3, the persistence A/B in §7.4; the harness that produced them is §3–§6.
 
-Companion documents: [DESIGN.md](DESIGN.md) for the reasoning behind the
-architecture, [RUNNING.md](RUNNING.md) for how to operate the harness.
+Companion document: [RUNNING.md](RUNNING.md) for how to operate the harness.
 
 ---
 
@@ -99,12 +98,14 @@ a requirements conversation can start from measurements instead of intuitions.
 | Does analysis need reproducible responses across runs, or is statistical aggregation over varied output acceptable? | Aggregation is acceptable. `temperature=0` is the default so reruns are comparable, but nothing asserts equality. |
 | Is multi-vendor comparison a near-term requirement? | Assumed yes-ish: the provider layer is split so that vendor-neutral concepts (fault taxonomy, dispositions, retry) live apart from Gemini specifics, and a test enforces that the shared layer imports no vendor SDK. |
 
-### Where the assumptions are recorded
+### Where the assumptions live
 
-All twelve are in [DESIGN.md §2](DESIGN.md) with their basis and the config key
-that controls each. Three have since been settled by measurement rather than
-by asking, and are marked as such — including one that was simply withdrawn as
-false.
+None of them is a constant in the code. Each is a configuration value; §5 names
+the key that controls it, and every run's `run.json` records the values that run
+actually used, so a result can always be traced back to the assumptions behind
+it. Three of the questions above have since been settled by measurement rather
+than by asking — including one whose assumed answer turned out to be simply
+false (§3, row 13).
 
 ---
 
@@ -490,7 +491,7 @@ event loop.
 This does not weaken the headline — it strengthens it. Concurrency 250 had a
 genuine steady state and was healthy in it; the levels that were not healthy
 were not even being asked to sustain anything. Fixing it properly means many
-more requests per level, or the arrival-rate driver the design deferred.
+more requests per level, or the open-loop arrival-rate driver I deferred.
 
 ![sweep overview](results/sweep/sweep_overview.png)
 
@@ -511,7 +512,7 @@ The message is bare:
 > `429 RESOURCE_EXHAUSTED — Resource exhausted. Please try again later.`
 
 **No `Retry-After` header, and no numeric guidance in the body.** That settles
-an open question from the design: backoff here cannot use server guidance and
+a question I had left open: backoff here cannot use server guidance and
 has to be blind, which is what the retry policy already assumed. (The field was
 being captured on the fault and then dropped before the record; it is now
 recorded, so a future run answers this from data rather than from reading
@@ -683,7 +684,7 @@ ambition.** The first item is cheap and might make the third unnecessary.
    together with (5) rather than instead of it: a better statistic over a run
    that never sustained anything is still not a sustained rate.
 
-4. **Multi-process.** The design deferred this pending evidence; the evidence
+4. **Multi-process.** I deferred this pending evidence; the evidence
    is now in. One process saturates a core at concurrency 500 while Vertex is
    still not complaining, so the question — can N processes reach N× the rate?
    — is both answerable and high value. The architecture is already shaped for

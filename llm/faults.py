@@ -58,7 +58,7 @@ class ThrottleFault(ProviderFault):
 
     Under dynamic shared quota this signals contention in the shared regional
     pool rather than exhaustion of a per-project allowance -- there is no such
-    allowance (DESIGN.md 2.2). It is still the only capacity signal we get.
+    allowance. It is still the only capacity signal we get.
     """
 
     retryable = True

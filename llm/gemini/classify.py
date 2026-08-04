@@ -8,7 +8,7 @@ is shared; the interpretation is not.
 The subtlest case, and the one worth the most care, is ``STOP`` with empty or
 short text. It looks exactly like a clean completion -- 200, no error, a finish
 reason meaning "the model stopped naturally" -- but is what a request whose
-reasoning consumed the entire output allowance returns. See DESIGN.md 6.2.
+reasoning consumed the entire output allowance returns.
 """
 
 from __future__ import annotations

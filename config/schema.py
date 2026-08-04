@@ -90,8 +90,8 @@ class ProfileConfig:
 class RegulatorConfig:
     """The flow budget.
 
-    Sized from a spend ceiling, not from a vendor quota: DESIGN.md 2.2
-    established there is no per-project quota on this model to size against.
+    Sized from a spend ceiling, not from a vendor quota: this model serves from
+    dynamic shared quota, so there is no per-project limit to size against.
     """
 
     token_budget_per_min: int = 60_000

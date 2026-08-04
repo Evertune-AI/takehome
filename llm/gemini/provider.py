@@ -17,8 +17,8 @@ that do not fit the shape of a generic chat completion:
    :class:`RequestProfile` sizes ``max_output_tokens`` to include the thinking
    budget for exactly this reason.
 3. **Capacity is not metered per project.** There is no per-project quota on
-   this model (DESIGN.md 2.2), so the limits configured here are ours: a spend
-   and blast-radius control, not a mirror of a vendor allowance.
+   this model, so the limits configured here are ours: a spend and
+   blast-radius control, not a mirror of a vendor allowance.
 """
 
 from __future__ import annotations
@@ -88,12 +88,11 @@ class RequestProfile:
     def max_output_tokens(self) -> int | None:
         """Output cap sized to hold reasoning *and* the answer.
 
-        This is the mitigation for DESIGN.md 6.2. Reasoning tokens are drawn
-        from the same allowance as visible output, so a cap set to the expected
-        answer length alone leaves nothing for the answer once the model has
-        finished thinking -- and the resulting empty response arrives as a
-        successful-looking 200. Truncation rates approaching 100% are
-        achievable on a profile capped this way.
+        Reasoning tokens are drawn from the same allowance as visible output,
+        so a cap set to the expected answer length alone leaves nothing for the
+        answer once the model has finished thinking -- and the resulting empty
+        response arrives as a successful-looking 200. Truncation rates
+        approaching 100% are achievable on a profile capped this way.
 
         The derivation has one blind spot, which is what the override is for.
         An unbounded thinking budget contributes zero headroom here while
@@ -320,7 +319,7 @@ class Gemini(LLM):
         never drift from the pool that actually enforces it. It remains the
         wrong *unit* -- capacity varies with output length, so one request
         count cannot be right for both a short ranking and a long report --
-        and the pipeline uses a token budget instead. See DESIGN.md 5.2.
+        and the pipeline uses a token budget instead.
         """
         return self.transport.max_concurrent
 

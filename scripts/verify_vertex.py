@@ -3,11 +3,11 @@
 Four experiments, in order of what they establish:
 
 1. **It works.** One realistic GEO request end to end through the real adapter.
-2. **The clipping mechanism is real.** DESIGN.md 6.2 claims reasoning tokens
-   and the visible-output cap share one allowance, which would mean a request
-   whose thinking exhausts the cap returns HTTP 200 with empty text. That
-   claim drives the whole `clipped` disposition and the output-cap sizing in
-   `RequestProfile`, and until now it was unverified.
+2. **The clipping mechanism is real.** Reasoning tokens and the visible-output
+   cap appear to share one allowance, which would mean a request whose thinking
+   exhausts the cap returns HTTP 200 with empty text. That claim drives the
+   whole `clipped` disposition and the output-cap sizing in `RequestProfile`,
+   and until now it was unverified.
 3. **The mitigation works.** The same prompt with the cap sized to include the
    thinking budget.
 4. **Reasoning costs what we think.** Same prompt with thinking off, for the

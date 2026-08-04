@@ -42,7 +42,7 @@ def responding(response=None, **response_kwargs):
 
 
 class TestOutputCapSizing:
-    """DESIGN.md 6.2: reasoning and the output cap share one allowance."""
+    """Reasoning and the output cap share one allowance."""
 
     def test_max_output_tokens_includes_the_thinking_budget(self):
         profile = RequestProfile(
@@ -88,7 +88,7 @@ class TestTokenAccounting:
 
     async def test_cached_input_tokens_are_recorded(self):
         # Non-zero means implicit caching touched the request, which
-        # invalidates it as a latency sample (DESIGN.md 2.3).
+        # invalidates it as a latency sample.
         result = await build(responding(cached_tokens=128)).generate("q")
         assert result.usage.cached_input_tokens == 128
 

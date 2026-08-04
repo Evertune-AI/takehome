@@ -1,7 +1,6 @@
 """Durable results: one append-only JSONL file per worker.
 
-Not a shared file, and not a central in-memory buffer. The reasoning, from
-DESIGN.md 5.5:
+Not a shared file, and not a central in-memory buffer. The reasoning:
 
 * **Blast radius.** A central buffer converts N independent small losses into
   one correlated large one -- a coordinator failure loses every worker's

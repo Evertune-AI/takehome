@@ -1,10 +1,10 @@
-"""Transport pinning, including the contract tests from DESIGN.md appendix A.
+"""Transport pinning, including contract tests against the SDK itself.
 
 The tests marked *contract* assert facts about ``google-genai`` itself rather
 than about our code. They exist because both facts are load-bearing for every
 capacity number the project will produce, and both can change under an SDK
 upgrade with no diff in this repository. When one of them fails, the correct
-response is to re-read the appendix and re-derive the numbers -- not to relax
+response is to re-derive the numbers under the new behaviour -- not to relax
 the assertion.
 
 Constructing a ``genai.Client`` performs no network I/O, so these stay offline.
@@ -69,7 +69,7 @@ class TestSdkContracts:
         assert make_client()._api_client._use_aiohttp() is False, (
             "aiohttp is now importable, so the SDK has switched transport. "
             "Capacity numbers taken before and after this change are not "
-            "comparable. See DESIGN.md 5.1."
+            "comparable."
         )
 
 

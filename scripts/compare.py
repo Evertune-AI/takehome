@@ -87,7 +87,7 @@ def load_all(paths: Sequence[str]) -> list[dict[str, Any]]:
     )
 
 
-#: DESIGN.md 6.3. A level degrades when *any* trips.
+#: Degradation predicate. A level degrades when *any* of these trips.
 FLOOR_COMPLETION_RATE = 0.99
 CEILING_LATENCY_RATIO = 2.0     # p95 against the lowest level's p95
 CEILING_THROTTLE_RATIO = 0.01

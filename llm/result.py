@@ -1,9 +1,9 @@
 """The rich result type the pipeline codes against.
 
-This is the per-request half of the record schema in DESIGN.md 7. The pipeline
-fields -- ``batch_id``, ``lane_id``, ``item_id``, ``enqueued_at`` and the queue
-timings -- are added by the engine in Phase 1, because the provider has no idea
-it is part of a batch.
+This is the per-request half of the record schema. The pipeline fields --
+``batch_id``, ``lane_id``, ``item_id``, ``enqueued_at`` and the queue timings
+-- are added by the engine, because the provider has no idea it is part of a
+batch.
 
 Two schema decisions are load-bearing and worth restating here, where the code
 that implements them lives:
@@ -89,7 +89,7 @@ class GenerationResult:
         return self.disposition is Disposition.COMPLETE
 
     def as_record(self) -> dict[str, Any]:
-        """Flatten to the JSONL shape in DESIGN.md 7.
+        """Flatten to the JSONL record shape.
 
         Emitted for failed requests too, with whatever partial data survived.
         A run where only successes are recorded cannot answer any question

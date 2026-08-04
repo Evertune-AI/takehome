@@ -3,8 +3,8 @@
 Deliberately carries its own identity and its own profile. ``item_id`` is what
 makes resume idempotent -- a rerun skips items already recorded rather than
 reissuing them -- and ``profile`` is what lets one queue serve several request
-shapes while still reporting per profile, which DESIGN.md 5.3 requires from
-day one even though the queue split itself is deferred.
+shapes while still reporting per profile -- needed from day one even though
+the queue split itself is deferred.
 
 The GEO fields are optional and pass through to the record untouched. They are
 not interpreted here: the pipeline's job is to issue the request and store the

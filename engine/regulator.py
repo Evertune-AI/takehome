@@ -1,9 +1,10 @@
 """Admission control: a token-budget regulator with a concurrency bound.
 
-**This budget is not a mirror of a vendor quota.** There is no per-project quota
-on `gemini-2.5-flash` text generation -- DESIGN.md 2.2 records the measurement
-that established this. The budget here is a self-imposed spend and
-blast-radius control, and the reason it is denominated in *tokens* rather than
+**This budget is not a mirror of a vendor quota.** There is no per-project limit
+on `gemini-2.5-flash` text generation -- the model serves from dynamic shared
+quota, which enumerating the project's limits confirmed. The budget here is a
+self-imposed spend and blast-radius control, and the reason it is denominated
+in *tokens* rather than
 requests is that cost and latency both scale with output length while request
 count does not. A request cap tuned for 600-token rankings overshoots spend on
 4,000-token reports by the same factor it wastes capacity on short ones.
@@ -23,7 +24,7 @@ Two bounds are enforced:
 The regulator also produces ``gate_delay_ms``, which exists so that "latency
 under load" can distinguish a slow vendor from our own admission control
 throttling us. Without that split every capacity conclusion drawn from a
-latency number is unsound (DESIGN.md 5.7).
+latency number is unsound.
 """
 
 from __future__ import annotations
@@ -122,10 +123,10 @@ class FlowRegulator(Protocol):
     """The interface the executor codes against.
 
     Two implementations are planned. ``FixedRegulator`` ships now. A reactive
-    AIMD variant is deferred to Phase 4 behind a flag -- and must be evaluated
-    only against a soak long enough to reach steady state, since any short
-    comparison favours the static one, which starts at its ceiling while the
-    reactive one spends the whole window climbing.
+    AIMD variant is deferred, and belongs behind a flag when it lands -- it
+    must be evaluated only against a soak long enough to reach steady state,
+    since any short comparison favours the static one, which starts at its
+    ceiling while the reactive one spends the whole window climbing.
     """
 
     async def reserve(
@@ -222,8 +223,8 @@ class _TokenBucket:
     and starvation impossible. The cost is that a large request waiting on
     refill also holds back smaller ones queued behind it -- head-of-line
     blocking *within* a profile, which is acceptable, and is precisely why
-    DESIGN.md 5.3 puts different profiles in different queues rather than
-    letting long reports block short rankings here.
+    different profiles belong in different queues rather than letting long
+    reports block short rankings here.
     """
 
     def __init__(
@@ -287,7 +288,7 @@ class FixedRegulator:
     """Static token budget plus concurrency bound.
 
     Sized from a spend ceiling rather than a measured vendor quota, since
-    DESIGN.md 2.2 established there is no quota to measure.
+    there is no vendor quota to measure.
     """
 
     def __init__(
