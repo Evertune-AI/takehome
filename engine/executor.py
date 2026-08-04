@@ -116,6 +116,56 @@ class LatencySummary:
 
 
 @dataclass(slots=True)
+class TimeBreakdown:
+    """Where the run's request-seconds went, in aggregate.
+
+    Answers "are we orchestrating, writing, or waiting" with a number instead
+    of an intuition. Sums across every request, so at concurrency N the total
+    exceeds wall-clock by roughly N -- these are request-seconds, not clock
+    seconds, and the shares are what matter.
+    """
+
+    waiting_upstream_ms: float = 0.0
+    queued_for_worker_ms: float = 0.0
+    gated_by_budget_ms: float = 0.0
+    decoding_ms: float = 0.0
+    writing_ms: float = 0.0
+    #: Retry backoff plus our own code between the gate and the response.
+    other_overhead_ms: float = 0.0
+
+    @property
+    def total_ms(self) -> float:
+        return (
+            self.waiting_upstream_ms
+            + self.queued_for_worker_ms
+            + self.gated_by_budget_ms
+            + self.decoding_ms
+            + self.writing_ms
+            + self.other_overhead_ms
+        )
+
+    def shares(self) -> dict[str, float]:
+        total = self.total_ms or 1.0
+        return {
+            key: round(value / total, 6)
+            for key, value in asdict_breakdown(self).items()
+        }
+
+    def as_record(self) -> dict[str, Any]:
+        return {
+            **{k: round(v, 3) for k, v in asdict_breakdown(self).items()},
+            "total_ms": round(self.total_ms, 3),
+            "shares": self.shares(),
+        }
+
+
+def asdict_breakdown(breakdown: "TimeBreakdown") -> dict[str, float]:
+    from dataclasses import asdict
+
+    return asdict(breakdown)
+
+
+@dataclass(slots=True)
 class ExecutionReport:
     """What a run did."""
 
@@ -130,6 +180,7 @@ class ExecutionReport:
     retried: int = 0
     duration_s: float = 0.0
     latency: LatencySummary = field(default_factory=LatencySummary)
+    time_breakdown: TimeBreakdown = field(default_factory=TimeBreakdown)
     telemetry: TelemetrySummary | None = None
     regulator: dict[str, Any] = field(default_factory=dict)
     #: Bytes and record counts per stream. Reported so "was the ledger the
@@ -186,6 +237,7 @@ class ExecutionReport:
             "cached_input_tokens": self.cached_input_tokens,
             "retried": self.retried,
             "latency_ms": self.latency.as_record(),
+            "time_breakdown": self.time_breakdown.as_record(),
             "telemetry": self.telemetry.as_record() if self.telemetry else None,
             "regulator": self.regulator,
             "ledger": self.ledger,
@@ -242,6 +294,7 @@ class Executor:
 
         self._stop = asyncio.Event()
         self._report = ExecutionReport(batch_id=batch_id)
+        self._in_flight = 0
         self._elapsed: list[float] = []
         self._upstream: list[float] = []
         self._dispatch: list[float] = []
@@ -250,6 +303,19 @@ class Executor:
     @property
     def report(self) -> ExecutionReport:
         return self._report
+
+    def counters(self) -> dict[str, float]:
+        """Cumulative totals, for the telemetry sampler to difference into rates.
+
+        Read from another thread, so it touches only plain ints -- each is
+        updated by a single statement on the loop thread, which cannot tear.
+        """
+        return {
+            "requests": self._report.items_attempted,
+            "input_tokens": self._report.input_tokens,
+            "output_tokens": self._report.billed_output_tokens,
+            "in_flight": self._in_flight,
+        }
 
     def stop(self) -> None:
         """Ask workers to finish the request in hand and then stop."""
@@ -363,6 +429,7 @@ class Executor:
         # by reasoning and therefore not well predicted by the answer length.
         permit = await self._regulator.reserve(item.profile)
         result: GenerationResult | None = None
+        self._in_flight += 1
         try:
             result = await self._provider.generate(
                 item.question,
@@ -370,6 +437,7 @@ class Executor:
                 profile=profile,
             )
         finally:
+            self._in_flight -= 1
             # In a finally so a cancellation cannot leak the concurrency slot
             # and shrink the pool for the rest of the run.
             self._regulator.settle(
@@ -392,6 +460,7 @@ class Executor:
         dispatch_delay_ms: float,
         gate_delay_ms: float,
     ) -> None:
+        write_started = perf_counter()
         await self._ledger.record(
             item,
             result,
@@ -400,6 +469,9 @@ class Executor:
             dispatch_delay_ms=dispatch_delay_ms,
             gate_delay_ms=gate_delay_ms,
         )
+        # Normally a queue put and therefore ~0. It becomes visible only under
+        # backpressure, which is precisely when knowing is worth something.
+        record_ms = (perf_counter() - write_started) * 1000.0
 
         report = self._report
         report.items_attempted += 1
@@ -414,6 +486,16 @@ class Executor:
         self._upstream.append(result.upstream_ms)
         self._dispatch.append(dispatch_delay_ms)
         self._gate.append(gate_delay_ms)
+
+        breakdown = report.time_breakdown
+        breakdown.waiting_upstream_ms += result.upstream_ms
+        breakdown.queued_for_worker_ms += dispatch_delay_ms
+        breakdown.gated_by_budget_ms += gate_delay_ms
+        breakdown.decoding_ms += result.decode_ms
+        breakdown.writing_ms += record_ms
+        breakdown.other_overhead_ms += max(
+            0.0, result.elapsed_ms - result.upstream_ms - result.decode_ms
+        )
 
         if self._progress and report.items_attempted % self._progress_every == 0:
             await self._emit_progress()

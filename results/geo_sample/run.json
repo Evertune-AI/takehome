@@ -1,5 +1,5 @@
 {
-  "batch_id": "2026-08-04T01:07:55Z-3495",
+  "batch_id": "2026-08-04T01:32:53Z-496b",
   "config": {
     "provider": {
       "project": null,
@@ -19,6 +19,12 @@
       "deadline_s": 120.0,
       "base_delay_s": 0.5,
       "max_delay_s": 30.0
+    },
+    "ledger": {
+      "observations": true,
+      "responses": true,
+      "queue_size": 4096,
+      "batch_max": 64
     },
     "profiles": {
       "brand_ranking": {
@@ -45,7 +51,7 @@
     "platform": "Windows-11-10.0.26200-SP0",
     "hostname": "Lighthouse",
     "cpu_count": 24,
-    "git_revision": "220cc4c-dirty",
+    "git_revision": "dfbbf55-dirty",
     "packages": {
       "google-genai": "2.14.0",
       "httpx": "0.28.1",
@@ -53,20 +59,20 @@
     }
   },
   "descriptor_version": 1,
-  "started_at": "2026-08-04T01:07:55.963Z",
-  "finished_at": "2026-08-04T01:08:07.117Z",
+  "started_at": "2026-08-04T01:32:53.532Z",
+  "finished_at": "2026-08-04T01:33:18.932Z",
   "items_total": 16,
-  "items_skipped": 6,
-  "items_attempted": 10,
+  "items_skipped": 0,
+  "items_attempted": 16,
   "dispositions": {
-    "complete": 10
+    "complete": 16
   },
-  "billed_output_tokens": 7193,
-  "input_tokens": 275,
+  "billed_output_tokens": 11179,
+  "input_tokens": 459,
   "preflight": {
     "credentials_ms": 0.0,
-    "refresh_ms": 62.62979994062334,
-    "probe_ms": 666.3548999931663
+    "refresh_ms": 59.97410009149462,
+    "probe_ms": 688.7084000045434
   },
   "notes": {
     "workload": {
@@ -75,60 +81,96 @@
       "description": "Real-domain GEO corpus: brand rankings, head-to-head comparisons and attribute-leader questions across eight categories. A stand-in for the production corpus, not generated filler."
     },
     "execution": {
-      "batch_id": "2026-08-04T01:07:55Z-3495",
+      "batch_id": "2026-08-04T01:32:53Z-496b",
       "items_total": 16,
-      "items_skipped": 6,
-      "items_attempted": 10,
+      "items_skipped": 0,
+      "items_attempted": 16,
       "dispositions": {
-        "complete": 10
+        "complete": 16
       },
       "completion_rate": 1.0,
       "clipped_rate": 0.0,
-      "throughput_rps": 0.8972,
-      "duration_s": 11.146,
-      "input_tokens": 275,
-      "billed_output_tokens": 7193,
+      "throughput_rps": 0.6302,
+      "duration_s": 25.389,
+      "input_tokens": 459,
+      "billed_output_tokens": 11179,
       "cached_input_tokens": 0,
       "retried": 0,
       "latency_ms": {
-        "count": 10,
-        "elapsed_p50": 5227.33,
-        "elapsed_p95": 7995.875,
-        "elapsed_p99": 8110.076,
-        "elapsed_max": 8138.627,
-        "upstream_p50": 5227.285,
-        "upstream_p95": 7995.826,
-        "dispatch_p95": 3399.57,
-        "gate_p95": 2269.972
+        "count": 16,
+        "elapsed_p50": 5756.138,
+        "elapsed_p95": 18987.283,
+        "elapsed_p99": 20097.891,
+        "elapsed_max": 20375.543,
+        "upstream_p50": 5756.106,
+        "upstream_p95": 18987.236,
+        "dispatch_p95": 10926.052,
+        "gate_p95": 1776.476
+      },
+      "time_breakdown": {
+        "waiting_upstream_ms": 133641.823,
+        "queued_for_worker_ms": 50856.643,
+        "gated_by_budget_ms": 5850.1,
+        "decoding_ms": 0.25,
+        "writing_ms": 0.456,
+        "other_overhead_ms": 0.543,
+        "total_ms": 190349.814,
+        "shares": {
+          "waiting_upstream_ms": 0.702085,
+          "queued_for_worker_ms": 0.267175,
+          "gated_by_budget_ms": 0.030733,
+          "decoding_ms": 1e-06,
+          "writing_ms": 2e-06,
+          "other_overhead_ms": 3e-06
+        }
       },
       "telemetry": {
-        "samples": 5,
-        "duration_s": 11.14616390003357,
+        "samples": 50,
+        "duration_s": 25.388,
         "have_process_metrics": true,
-        "loop_lag_ms_mean": 7.121079997159541,
-        "loop_lag_ms_p95": 14.070100011304019,
-        "loop_lag_ms_max": 15.597100020386279,
-        "active_tasks_max": 12,
-        "cpu_percent_mean": 0.54,
-        "cpu_percent_max": 1.9,
-        "rss_bytes_max": 122818560,
-        "open_descriptors_max": 278,
+        "sampled_off_thread": true,
+        "loop_lag_ms_mean": 0.168,
+        "loop_lag_ms_p95": 0.281,
+        "loop_lag_ms_max": 0.325,
+        "active_tasks_max": 11,
+        "in_flight_max": 8,
+        "cpu_percent_mean": 0.21,
+        "cpu_percent_max": 4.5,
+        "rss_mb_max": 123.58,
+        "open_descriptors_max": 284,
         "descriptor_limit": null,
+        "disk_write_kb_s_max": 10.81,
+        "requests_per_s_max": 5.99,
+        "output_tokens_per_s_max": 4817.718,
         "warnings": []
       },
       "regulator": {
-        "issued": 10,
-        "settled": 10,
+        "issued": 16,
+        "settled": 16,
         "throttle_signals": 0,
-        "projected_tokens": 16240,
-        "actual_tokens": 7193,
-        "projection_error": 0.4429,
-        "mean_gate_delay_ms": 509.194,
-        "max_gate_delay_ms": 3001.57
+        "projected_tokens": 25984,
+        "actual_tokens": 11179,
+        "projection_error": 0.4302,
+        "mean_gate_delay_ms": 365.631,
+        "max_gate_delay_ms": 2998.68
+      },
+      "ledger": {
+        "persisting": true,
+        "observations": {
+          "records": 16,
+          "bytes": 12521,
+          "batches": 16
+        },
+        "responses": {
+          "records": 16,
+          "bytes": 14748,
+          "batches": 16
+        },
+        "total_bytes": 27269
       },
       "stopped_early": false
     }
   },
-  "duration_s": 11.154,
+  "duration_s": 25.4,
   "completion_rate": 1.0
 }

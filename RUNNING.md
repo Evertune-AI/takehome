@@ -394,6 +394,75 @@ means the output cap is wrong for that profile.
 
 ---
 
+## 7a. Telemetry and charts
+
+Every run writes a time series to `results/<name>/telemetry.csv` — one row per
+sample, fixed column order, straight into matplotlib, pandas or a spreadsheet:
+
+```
+t_s, loop_lag_ms, active_tasks, cpu_percent, rss_mb, open_descriptors,
+disk_read_kb_s, disk_write_kb_s, requests_done, requests_per_s,
+input_tokens_per_s, output_tokens_per_s, in_flight
+```
+
+**Sampling runs on its own thread, not on the event loop.** That matters for
+correctness, not just speed: an earlier coroutine sampler was starved by the
+exact condition it existed to measure — a saturated loop produced *one* sample
+where a healthy run produced eight. A thread is scheduled by the OS, keeps
+sampling while the loop is jammed, and does its writing there too, so the time
+series costs the request path nothing. Loop lag is still measured, from
+outside: the sampler posts a callback and, if one is still pending at the next
+tick, *its age is the lag*.
+
+`--telemetry-interval N` sets the cadence (default 1s).
+
+### Analysis
+
+```bash
+python scripts/analyze.py results/geo_sample
+python scripts/analyze.py results/geo_sample --by template_id
+python scripts/analyze.py results/geo_sample --charts
+python scripts/analyze.py results/geo_sample --json > report.json
+```
+
+`--by` groups on any observation field — `template_id`, `category`, `profile`,
+`audience`, or anything your workload added. `--charts` writes PNGs into
+`results/<name>/charts/`:
+
+| File | Shows |
+|---|---|
+| `timeseries.png` | req/s, tokens/s (in vs out), in-flight, CPU, loop lag, disk IO |
+| `distribution.png` | latency and billed-token histograms |
+| `breakdown.png` | where request-seconds went, and how requests resolved |
+| `by_<field>.png` | p50/p95 and mean cost per group |
+
+Each measure gets its own panel rather than sharing an axis — two scales on
+one pair of axes invites reading a crossing as meaningful when it is an
+artefact of the scaling.
+
+### Where the time actually goes
+
+The run report and `analyze.py` both print this, and it is the fastest way to
+find the constraint:
+
+```
+where request-seconds went
+  waiting upstream           70.2%
+  queued for worker          26.7%
+  gated by budget             3.1%
+  other overhead              0.0%
+  writing                     0.0%
+  decoding                    0.0%
+```
+
+These are request-seconds summed across all requests, so at concurrency N the
+total exceeds wall-clock by roughly N — the shares are the point, not the
+absolute figure. On the run above: two thirds waiting on Vertex, a quarter
+queued because 16 requests were sharing 8 workers, and **writing results
+rounds to zero**.
+
+---
+
 ## 8. Load testing
 
 The point is to find where throughput stops rising, and to know **whose** limit

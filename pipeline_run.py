@@ -40,7 +40,7 @@ from config.workload import Workload
 from engine.executor import ExecutionProgress, Executor
 from engine.ledger import RunLedger, completed_item_ids
 from engine.regulator import FixedRegulator, OpenRegulator
-from engine.telemetry import HostTelemetry
+from engine.telemetry import TELEMETRY_FILENAME, HostTelemetry
 from engine.work import WorkItem
 from llm.gemini import Gemini
 
@@ -171,7 +171,6 @@ async def run(args: argparse.Namespace) -> int:
     # what produced its records.
     descriptor.write(run_dir)
 
-    telemetry = HostTelemetry(interval_s=args.telemetry_interval)
     regulator = build_regulator(config)
 
     print(f"\nrunning  batch_id={batch_id}", flush=True)
@@ -183,6 +182,13 @@ async def run(args: argparse.Namespace) -> int:
         queue_size=config.ledger.queue_size,
         batch_max=config.ledger.batch_max,
     ) as ledger:
+        # Sampling runs on its own thread and writes the CSV there, so the
+        # time series costs the request path nothing -- and keeps sampling
+        # when the event loop is saturated, which is when it matters most.
+        telemetry = HostTelemetry(
+            interval_s=args.telemetry_interval,
+            sink_path=run_dir / TELEMETRY_FILENAME,
+        )
         executor = Executor(
             provider=provider,
             regulator=regulator,
@@ -197,6 +203,7 @@ async def run(args: argparse.Namespace) -> int:
             progress_every=args.progress_every,
             deadline_s=args.deadline_s,
         )
+        telemetry.counters = executor.counters
         _install_interrupt_handler(executor)
         try:
             report = await executor.run(items)
@@ -241,6 +248,15 @@ def _print_report(report: Any, run_dir: Path) -> None:
         f"  of which      upstream p95={latency.upstream_p95:.0f}  "
         f"queue p95={latency.dispatch_p95:.0f}  gate p95={latency.gate_p95:.0f}"
     )
+    breakdown = report.time_breakdown
+    if breakdown.total_ms > 0:
+        shares = breakdown.shares()
+        print("  time spent    " + "  ".join(
+            f"{name.replace('_ms','')}={shares[name]:.1%}"
+            for name in ("waiting_upstream_ms", "queued_for_worker_ms",
+                         "gated_by_budget_ms", "writing_ms",
+                         "decoding_ms", "other_overhead_ms")
+        ))
     print(f"  regulator     {report.regulator}")
     ledger_stats = report.ledger or {}
     if ledger_stats.get("persisting"):
@@ -256,8 +272,15 @@ def _print_report(report: Any, run_dir: Path) -> None:
         telemetry = report.telemetry
         print(
             f"  host          loop lag max={telemetry.loop_lag_ms_max:.0f}ms  "
-            f"cpu max={telemetry.cpu_percent_max}  "
-            f"rss max={(telemetry.rss_bytes_max or 0) / 1e6:.0f}MB"
+            f"cpu max={telemetry.cpu_percent_max}%  "
+            f"rss max={telemetry.rss_mb_max or 0:.0f}MB  "
+            f"disk write max={telemetry.disk_write_kb_s_max or 0:.0f}KB/s"
+        )
+        print(
+            f"  peak rates    {telemetry.requests_per_s_max:.2f} req/s  "
+            f"{telemetry.output_tokens_per_s_max:.0f} out-tok/s  "
+            f"in-flight max={telemetry.in_flight_max}  "
+            f"({telemetry.samples} samples)"
         )
         for warning in telemetry.warnings:
             print(f"  WARNING       {warning}")
@@ -338,7 +361,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--no-resume", action="store_true")
     parser.add_argument("--progress-every", type=int, default=10)
-    parser.add_argument("--telemetry-interval", type=float, default=2.0)
+    parser.add_argument("--telemetry-interval", type=float, default=1.0,
+                        help="seconds between telemetry samples")
     return parser.parse_args(argv)
 
 
