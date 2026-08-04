@@ -1,6 +1,6 @@
 # Gemini 2.5 Flash on Vertex — findings
 
-**Status:** two fourteen-level sweeps and one sustained soak, 88,400 requests. Headline in §4.3, the persistence A/B in §4.4, and the soak in §4.5 — which revises some of what came before it.
+**Status:** two fourteen-level sweeps and one sustained soak, 88,400 requests. Headline in §4.3, the persistence A/B in §4.4, and the soak in §4.5 — which revises some of what came before it. §5 is what didn't work.
 
 Companion document: [MoreDetails.md](MoreDetails.md) — the harness that produced these numbers, every knob it exposes, and how to run it.
 
@@ -89,7 +89,7 @@ python scripts/compare.py results/sweep_c* --charts
 
 Whether a level counts as degraded is a fixed predicate rather than my judgement: completion below 99%, p95 above 2× the concurrency-1 baseline, or throttling above 1%. It gets applied by `classify_levels()` in `scripts/compare.py` so every level in the table was judged by the same rule, and only the latency clause ever tripped.
 
-There is a limitation in the high levels that the per-run charts made obvious but that the summary table hides. Each level only issues slightly more requests than its concurrency, so the top levels never reach a steady state, they just absorb one burst and then drain:
+There is a limitation the summary table hides. Each level only issues slightly more requests than its concurrency, so the top levels never reach a steady state and just absorb one burst before draining:
 
 | level | requests | rounds | seconds at ≥90% saturation | of total | what it measures |
 |---|---|---|---|---|---|
@@ -99,15 +99,13 @@ There is a limitation in the high levels that the per-run charts made obvious bu
 | 4000 | 4500 | 1.1 | 25.1 | 21% | **burst + drain** |
 | 6000 | 6500 | 1.1 | 21.1 | 15% | **burst + drain** |
 
-At 6,000 the in-flight count reaches 6,000 within about four seconds and then decays monotonically for the remaining 130, because there's nothing left in the queue to refill it. So what the reported throughput describes at those levels is 6,500 requests being absorbed and drained in 137s rather than a sustained rate, and the latency figures are inflated by requests that spent most of their life sitting behind a CPU-bound event loop.
-
-I don't think this weakens the headline, if anything it strengthens it. Concurrency 250 had a genuine steady state and was healthy while in it, and the levels that weren't healthy were never really being asked to sustain anything in the first place. Fixing it properly would mean many more requests per level, or the open-loop arrival-rate driver I deferred.
+At 6,000 the in-flight count peaks within about four seconds and then decays for the remaining 130 because there's nothing left in the queue to refill it, so what the throughput describes there is a burst being absorbed rather than a rate. §5 covers what that cost me. It doesn't weaken the headline though, since concurrency 250 had a genuine steady state and was healthy while in it.
 
 ![sweep overview](results/basic_no_persistence/sweep/sweep_overview.png)
 
 ### 4.2 Things I found
 
-**The client's own ceiling arrives first.** Not a single 429 appeared below concurrency 3,000, which is nine levels and 9,200 requests without the vendor objecting once, and by then the core had been pinned since 500.
+**The client's own ceiling arrives first.** Not a single 429 appeared below concurrency 3,000, which is ten levels and 9,200 requests without the vendor objecting once, and by then the core had been pinned since 500.
 
 **Vertex does eventually push back, but gently.** The first three `429 RESOURCE_EXHAUSTED` showed up at concurrency 3,000, then 7 at 4,000, 1 at 5,000 and 10 at 6,000. That's twenty-one out of 29,200 requests, or 0.07%, an order of magnitude below the 1% that would count as degradation, and it isn't monotonic in concurrency, which looks more like a shared pool with varying contention than a fixed per-tenant limit. So on the evidence of the sweep alone this looked like the edge of Vertex's tolerance rather than its limit, and I only got there by driving the client 36× past its healthy point on one core. That reading did not survive the soak in §4.5, where the same concurrency held for fifteen minutes produced a throttle rate more than ten times higher. The message itself is bare:
 
@@ -127,7 +125,7 @@ I don't think this weakens the headline, if anything it strengthens it. Concurre
 
 ![sweep outcomes](results/basic_no_persistence/sweep/sweep_outcomes.png)
 
-**Memory isn't a constraint yet**, though it does grow steadily: 122MB at concurrency 1, 169MB at 250, 364MB at 2,000 and 435MB at 6,000. That's roughly 52KB per in-flight request at the top end, so even 20,000 concurrent would fit comfortably in this machine's 32GB.
+**Memory isn't a constraint yet.** It grows steadily, 122MB at concurrency 1 to 435MB at 6,000, which is roughly 52KB per in-flight request, so even 20,000 concurrent would fit in this machine's 32GB.
 
 **Throughput at high concurrency isn't steady, it's a sawtooth.** This is the thing I didn't expect, and the summary table hides it completely since an average of 47 req/s reads as a system doing 47 req/s.
 
@@ -135,13 +133,13 @@ I don't think this weakens the headline, if anything it strengthens it. Concurre
 
 Completed requests per second swings between near zero and 160 rather than settling anywhere, and event loop lag sawtooths between about 2ms and 2.6s with a peak every ten seconds or so, while process CPU sits flat at 100% the whole time. In-flight decays smoothly, so that part is the burst-and-drain problem from §4.1 rather than the oscillation. My guess was that responses arrive in waves faster than one core can decode them, and the soak in §4.5 confirms it isn't just draining: the sawtooth is still there with the queue held full.
 
-**There are more charts than I've used here.** Every level has its own folder under `results/sweep_c*/charts/` with a six-panel time series, latency and token distributions, a composition breakdown and a per-template comparison, and all of it regenerates from the committed raw data with `python scripts/analyze.py results/<run> --charts`. The soak has its own set under `results/soak/sweep_30000/charts/`. I've pulled out the figures that make the argument, but there's a good deal more in there worth a look.
+**There are more charts than I've used here.** Every run has its own folder of them under `results/<run>/charts/` - time series, latency and token distributions, a composition breakdown and a per-template comparison - and all of it regenerates from the committed raw data with `python scripts/analyze.py results/<run> --charts`. I've pulled out the figures that make the argument, but there's more in there worth a look.
 
 ### 4.3 The number
 
 > **~53 requests/second sustained, at concurrency 250, on one process using one of this machine's 24 cores, with p50 latency unchanged from the single-request baseline.**
 
-Everything above that concurrency is a worse deal on every axis. It's worth being clear that this is a statement about the client rather than about Vertex, since the first vendor refusal only appeared at 3,000 concurrent, twelve times higher, and even there at 0.06%. Since one process uses one of 24 cores, the arithmetic worth testing is whether N processes reach N × 53 req/s. I originally wrote that nothing in the sweep suggested Vertex would be what stops that, and the soak in §4.5 has since shown that was a consequence of runs too short to provoke it, so the multi-process question now has to be asked against a vendor that does push back.
+Everything above that concurrency is a worse deal on every axis. It's worth being clear that this is a statement about the client rather than about Vertex, since the first vendor refusal only appeared at 3,000 concurrent, twelve times higher, and even there at 0.09%. Since one process uses one of 24 cores, the arithmetic worth testing is whether N processes reach N × 53 req/s. I originally wrote that nothing in the sweep suggested Vertex would be what stops that, and the soak in §4.5 has since shown that was a consequence of runs too short to provoke it, so the multi-process question now has to be asked against a vendor that does push back.
 
 There are three caveats. The first is that it was taken with reasoning disabled and I never established whether that matches production. Gemini 2.5 Flash has thinking on by default so it's what you get unless you turn it off, but the brief says nothing about it and I didn't test whether a brand-ranking answer is any better for having it. It matters either way, since reasoning costs 3.4× the latency and 4.6× the tokens on this profile.
 
@@ -159,11 +157,7 @@ I re-ran the whole sweep with the response stream switched on, so that's fourtee
 
 **The control is what makes that believable.** At concurrency 1 the client is doing essentially nothing, with no loop lag, 5% CPU and one request at a time, and yet upstream p50 is 9% higher in the second campaign. That's the vendor moving between runs rather than anything I changed, and it gives me a yardstick. The bottom-left panel plots each level's ratio against that 1.09× drift line, and through the healthy range it sits right on it at 1.07-1.15, so persistence isn't contributing anything above the noise floor.
 
-**Above concurrency 250 the comparison stops being informative.** The ratio scatters between 1.00 and 1.64 with no trend, and one level is actually faster with persistence on. Both regimes are CPU-saturated and neither reaches a steady state, so the differences are larger than any systematic effect could be and smaller than the run-to-run variance.
-
-**What I'd do differently.** Running all of A and then all of B confounds the variable with time of day, and the 9% drift proves that isn't negligible under dynamic shared quota. It should have interleaved instead, A then B at each level, so drift hits both arms equally. That's a scheduling change to the driver loop rather than a redesign.
-
-**The practical upshot is to keep the answers.** My earlier decision to disable them for load testing was defensible when I made it but it isn't supported by the measurement: they cost 51-54% more bytes and nothing detectable in time, and turning them off means you can't check whether answer quality degraded under load.
+**Above concurrency 250 the comparison stops being informative.** The ratio scatters between 1.00 and 1.64 with no trend, and one level is actually faster with persistence on. Both regimes are CPU-saturated and neither reaches a steady state, so the differences are larger than any systematic effect could be and smaller than the run-to-run variance. So in the range actually worth running, persisting the answers costs nothing I can measure, and I'd keep them.
 
 ---
 
@@ -175,7 +169,7 @@ It worked in the sense that in-flight sat flat at 6,000 for 750 of the 927 secon
 
 ![soak time series](results/soak/sweep_30000/charts/timeseries.png)
 
-**The sawtooth is structural, not an artefact of draining.** This was the main thing I wanted to settle and the answer is clear enough. With the queue full for 81% of the run, throughput still swings between roughly 5 and 100 req/s and loop lag still sawtooths between about 10ms and 2s continuously through the whole flat section. So it isn't burst absorption, it's something in how the client handles responses, and item 5 of §4.6 is now a real investigation rather than a hunch.
+**The sawtooth is structural, not an artifact of draining.** This was the main thing I wanted to settle and the answer is clear enough. With the queue full for 81% of the run, throughput still swings between roughly 5 and 100 req/s and loop lag still sawtooths between about 10ms and 2s continuously through the whole flat section. So it isn't burst absorption, it's something in how the client handles responses, and item 5 of §4.6 is now a real investigation rather than a hunch.
 
 **Vertex pushes back much harder when the draw is sustained.** This is the finding that changes the most:
 
@@ -198,13 +192,13 @@ Same concurrency, same prompts, same everything except how long it ran for, and 
 | 600-750 | 5,444 | 118 | 2.17 |
 | 750-900 | 5,081 | 14 | 0.28 |
 
-If I'd exhausted some allowance the rate would climb and stay there. Instead it starts high, falls away, spikes again around 600s and then drops to almost nothing, which is what regional contention varying underneath me looks like rather than a per-tenant limit. So the shared pool reading from §4.2 survives, it's just that a sustained draw runs into that contention far more often than a short burst does.
+If I'd exhausted an allowance the rate would climb and stay there. Instead it starts high, falls away, spikes again around 600s and drops to almost nothing, which looks like regional contention varying underneath me rather than a per-tenant limit. So the shared pool reading from §4.2 survives, it's just that a sustained draw meets that contention far more often than a short burst does.
 
 ![soak composition](results/soak/sweep_30000/charts/breakdown.png)
 
 **Throughput went down rather than up.** 32.37 req/s against 47.20 for the burst at the same concurrency. Some of that is the 3.2% of requests that failed, but most of it is that the burst figure was flattered by measuring a queue draining rather than a system running.
 
-**Most of the latency here isn't Vertex.** p50 came out at 102 seconds, which sounds alarming until you notice that 64.4% of request-seconds was time queued for a worker. With 30,000 requests and 6,000 workers most requests wait several rounds before they're even issued, which is what a closed-loop driver does when you hand it more work than workers. The vendor-facing figure is upstream time, and even that is inflated by loop lag peaking at 11 seconds.
+**Most of the latency here isn't Vertex.** p50 came out at 102 seconds, which sounds alarming until you notice 64.4% of request-seconds was time queued for a worker: with 30,000 requests and 6,000 workers most of them wait several rounds before being issued at all. The vendor-facing figure is upstream time, and even that is inflated by loop lag peaking at 11 seconds.
 
 **Writing still costs nothing measurable.** `writing` was 0.0% of request-seconds across 54MB written, which is the claim from the A/B I most wanted to test over minutes rather than seconds. It held.
 
@@ -220,24 +214,37 @@ Split into the ones that would change the conclusion and the ones that would jus
 
 #### The big ones
 
-1. **Run two processes.** The cheapest test of the whole conclusion. One process pins a core at concurrency 500 while Vertex still isn't complaining, so if two get near double the rate then the ceiling is ours and scaling out is the answer. The architecture is already shaped for it, since `lane_id` is on every record, the ledger writes one file per lane, and resume and analysis both glob across lanes. What's missing is a coordinator to spawn the processes, split the work list and divide the budget.
+1. **Run two processes.** The cheapest test of the whole conclusion. One process pins a core at concurrency 500 while Vertex still isn't complaining, so if two get near double the rate then the ceiling is ours and scaling out is the answer. The architecture is already shaped for it since `lane_id` is on every record and the ledger writes one file per lane, so what's missing is a coordinator to spawn the processes and split the work.
 
-2. **Find the real knee, at higher resolution.** The sweep jumps from 250 to 500, so 250 isn't a measured knee, it's just the highest level I happened to test that stayed healthy. Stepping through 250, 260, 270 and so on would find where throughput actually stops rising. Then I'd check whether that per-process figure survives multiple processes: if it does then capacity planning is multiplication, and if it doesn't then there's a shared resource I haven't found.
+2. **Find the real knee, at higher resolution.** The sweep jumps from 250 to 500, so 250 isn't a measured knee, it's the highest level I happened to test that stayed healthy. Stepping through 250, 260, 270 and so on would find it, and then I'd check whether that per-process figure survives multiple processes.
 
-3. **Size the process count for 60-70% machine CPU.** A run uses one core out of 24, which is about 4% of the machine. 60-70% leaves headroom for bursts without wasting the box, and that's roughly 15 to 17 processes if one process really does pin one core. Telemetry samples `psutil.Process(os.getpid())` so `cpu_percent` is process-only, which means holding a machine-level target needs system-wide CPU recorded alongside it.
+3. **Size the process count for 60-70% machine CPU.** A run uses one core out of 24, which is about 4% of the machine, so the target is roughly 15 to 17 processes. Telemetry samples `psutil.Process(os.getpid())`, so holding a machine-level target needs system-wide CPU recorded alongside it.
 
-4. **Settle whether production wants reasoning on.** Everything here was measured with it off, and I don't actually know that production wants it on, since Gemini 2.5 Flash just enables thinking by default and the brief says nothing either way. Running the same prompt set twice and comparing on answer quality would settle it. Worth doing early because reasoning was 76-81% of billed output: if quality is the same then production runs it off and these numbers stand, and if it isn't then the rate drops by roughly the 3.4× latency cost and everything needs redoing.
+4. **Settle whether production wants reasoning on.** Everything here was measured with it off and I don't know that production wants it on, since Gemini 2.5 Flash just enables thinking by default and the brief says nothing either way. Reasoning was 76-81% of billed output, so if answer quality is the same either way these numbers stand, and if it isn't the rate drops by roughly the 3.4× latency cost and everything needs redoing.
 
-5. **Work out what causes the sawtooth, and whether smoothing it helps.** The soak settled that this is structural rather than an artefact of the queue draining (§4.5), so it's worth chasing. A smooth 50 req/s and a bursty average of 50 req/s are not the same system to plan against. Two config findings point at a likely cause: `h2` isn't installed, so httpx runs HTTP/1.1 and opens one connection per concurrent request, and `keepalive_expiry` is still httpx's 5 second default, so any stall longer than five seconds expires a wave of idle connections that then re-handshake together. Half an hour with `py-spy` on a concurrency-500 run would confirm it. I've already ruled out the obvious candidate, since response deserialisation costs 0.018ms each, which is 54,000 responses per second on one core. If it is connection churn then `pip install h2` and a longer expiry might raise the ceiling for an afternoon's work.
+5. **Work out what causes the sawtooth.** The soak settled that it's structural rather than the queue draining (§4.5), and a smooth 50 req/s isn't the same system to plan against as a bursty average of 50. Two likely culprits: `h2` isn't installed so httpx opens one connection per concurrent request, and `keepalive_expiry` is still httpx's 5 second default, so any stall longer than that expires a wave of idle connections which then re-handshake together. Half an hour with `py-spy` would confirm it.
 
-6. **Find where Vertex's refusal rate actually settles.** The soak changed this from "push harder until something gives" into a narrower question. A sustained draw at concurrency 6,000 refuses 1.79% of requests, but in bursts that move between 4.3% and 0.28% over the run rather than converging, so I don't have a number I'd plan against. I'd want several soaks at different concurrencies and different times of day to see whether there's a rate that holds, and to find out whether backing off on a 429 actually recovers throughput or just moves the contention around.
+6. **Find where Vertex's refusal rate actually settles.** A sustained draw at concurrency 6,000 refuses 1.79%, but in bursts moving between 4.3% and 0.28% rather than converging, so I don't have a number I'd plan against. That needs several soaks at different concurrencies and times of day, plus a check on whether backing off after a 429 recovers throughput or just moves the contention around.
 
 #### The nitpicks
 
-7. **Repeat at several times of day.** Under dynamic shared quota a ceiling measured once is a sample, and everything here came from one window. The 9% drift between the two persistence campaigns is evidence that the window matters.
+7. **Repeat at several times of day.** Under dynamic shared quota a ceiling measured once is a sample, and everything here came from a single window.
 
-8. **Interleave A/B arms instead of running each end to end.** That same 9% drift is larger than most effects worth testing, and alternating at each level costs nothing.
+8. **Interleave A/B arms rather than running each end to end**, so vendor drift hits both equally. The 9% drift between the two persistence campaigns is larger than most effects worth testing.
 
-9. **Report the saturated-window rate rather than the whole-run average.** `throughput_rps` divides by total duration including ramp and drain, which dilutes roughly 109 req/s down to the 52.9 I reported at concurrency 250. A few lines in `compare.py`, though it only means much once item 6 is done.
+9. **Report the saturated-window rate rather than the whole-run average.** `throughput_rps` divides by total duration including ramp and drain, which dilutes roughly 109 req/s down to the 52.9 I reported at concurrency 250.
 
-10. **Stop writing every request out by hand.** A workload file currently lists each request individually, which is fine at 750 of them and silly at 30,000: `workloads/soak/sweep_30000.json` is 11.5MB holding 16 distinct questions repeated 1,875 times each, and `workloads/` as a whole is 35MB of mostly duplicated JSON. The file should be able to say "these 16 prompts, 30,000 times" or "generate N from this template" and expand at load time, with the literal list kept as an option for when the exact request set matters. It would make the repo smaller, make a sweep definition readable, and stop me from regenerating megabytes every time I want to change a level.
+10. **Stop writing every request out by hand.** `workloads/soak/sweep_30000.json` is 11.5MB holding 16 questions repeated 1,875 times, and `workloads/` is 35MB of mostly duplicated JSON. A workload should be able to say "these 16 prompts, N times" and expand at load time.
+
+---
+
+## 5. What didn't work
+
+**The regulator.** I built a token budget admission controller with permits, a rolling p95 projector, and a settle step that reconciles what a request was projected to cost against what it actually billed. The thinking was that capacity here would be token bound rather than request bound, since cost and latency both scale with output length while request count doesn't, so pacing on tokens per minute would be the right way to stay inside a limit without either overshooting it or leaving capacity unused. I still think that reasoning holds if you're spending against a quota.
+
+I never used it. Every experiment in this document sets `token_budget_per_min` to a billion, which effectively turns it off, because the last thing you want during a capacity search is your own throttle deciding when a run stops. Across all 29 runs `gated_by_budget` reads about 0.000002% of request-seconds, which is to say it has never once held a request back. In the time I had I didn't get to the point of needing to worry about spend control, since I was still trying to find the ceiling, and there's not much sense pacing yourself while you're looking for a wall. It's built and it's tested, but it's a component for a problem I never reached.
+
+**Sizing the top sweep levels.** Each level got a request count only a little above its concurrency, which is fine low down and not fine at the top: concurrency 6,000 with 6,500 requests is about 1.08 passes through the queue, so all 6,000 slots handle roughly one request each and then there's nothing left to refill them. Those levels measured a single burst being absorbed rather than a system running.
+
+That would have been survivable if I'd read them that way, but I didn't - I took the numbers as sustained rates, which is how §4.2 ended up reporting that Vertex refuses 0.07% of requests. The soak in §4.5 held the same concurrency for fifteen minutes and got 1.79%. A sweep is still the right way to find where a client falls over, it just can't tell you what happens once you stay there.
+
