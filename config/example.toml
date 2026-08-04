@@ -27,6 +27,16 @@ token_budget_per_min = 60_000
 max_concurrent = 32
 burst_seconds = 10.0
 
+[ledger]
+# What gets written. Answer text was measured at 51-54% of all bytes, so a
+# throughput test that never reads it pays roughly double the write bandwidth.
+#   observations = false  -> cannot resume; a rerun reissues and pays again
+#   responses    = false  -> every performance number survives, half the IO
+observations = true
+responses = true
+queue_size = 4096
+batch_max = 64
+
 [retry]
 max_attempts = 4
 deadline_s = 120.0

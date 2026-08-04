@@ -122,6 +122,18 @@ async def run(args: argparse.Namespace) -> int:
         f"budget      {config.regulator.token_budget_per_min:,} output tokens/min, "
         f"max {config.regulator.max_concurrent} in flight"
     )
+    ledger_cfg = config.ledger
+    modes = [n for n, on in (("observations", ledger_cfg.observations),
+                             ("responses", ledger_cfg.responses)) if on]
+    print(f"persisting  {', '.join(modes) if modes else 'nothing'}")
+    if not ledger_cfg.observations:
+        # Resume reads observations. Without them a rerun reissues everything
+        # and pays for it again -- a money bug, so it must be impossible to miss.
+        print(
+            "            WARNING: observations disabled, so this run cannot be "
+            "resumed.\n"
+            "                     A rerun will reissue every request and pay again."
+        )
     print(
         f"estimate    {plan['pending']} requests, "
         f"~{plan['billed_output_tokens']:,} billed output tokens, "
@@ -163,7 +175,14 @@ async def run(args: argparse.Namespace) -> int:
     regulator = build_regulator(config)
 
     print(f"\nrunning  batch_id={batch_id}", flush=True)
-    async with RunLedger(run_dir, lane_id=0) as ledger:
+    async with RunLedger(
+        run_dir,
+        lane_id=0,
+        observations=config.ledger.observations,
+        responses=config.ledger.responses,
+        queue_size=config.ledger.queue_size,
+        batch_max=config.ledger.batch_max,
+    ) as ledger:
         executor = Executor(
             provider=provider,
             regulator=regulator,
@@ -223,6 +242,16 @@ def _print_report(report: Any, run_dir: Path) -> None:
         f"queue p95={latency.dispatch_p95:.0f}  gate p95={latency.gate_p95:.0f}"
     )
     print(f"  regulator     {report.regulator}")
+    ledger_stats = report.ledger or {}
+    if ledger_stats.get("persisting"):
+        parts = [
+            f"{name}={s['records']}rec/{s['bytes']:,}b"
+            for name, s in ledger_stats.items()
+            if isinstance(s, dict)
+        ]
+        print(f"  ledger        {'  '.join(parts)}   total={ledger_stats['total_bytes']:,}b")
+    else:
+        print("  ledger        nothing persisted")
     if report.telemetry:
         telemetry = report.telemetry
         print(
@@ -272,6 +301,11 @@ def _overrides(args: argparse.Namespace) -> dict[str, Any]:
         overrides["workers"] = args.workers
     if args.no_resume:
         overrides["resume"] = False
+    if args.persist is not None:
+        overrides["ledger"] = {
+            "observations": args.persist in ("all", "observations"),
+            "responses": args.persist == "all",
+        }
     if provider:
         overrides["provider"] = provider
     if regulator:
@@ -294,6 +328,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--token-budget", type=int, default=None, help="output tokens/min")
     parser.add_argument("--deadline-s", type=float, default=None, help="stop after N seconds")
+    parser.add_argument(
+        "--persist",
+        choices=("all", "observations", "none"),
+        default=None,
+        help="what to write: all (default), observations only (drops answer "
+             "text, roughly half the IO), or none (removes the ledger from the "
+             "measurement)",
+    )
     parser.add_argument("--no-resume", action="store_true")
     parser.add_argument("--progress-every", type=int, default=10)
     parser.add_argument("--telemetry-interval", type=float, default=2.0)

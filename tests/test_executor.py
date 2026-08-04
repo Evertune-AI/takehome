@@ -345,3 +345,41 @@ class TestTelemetryIntegration:
         assert blob["items_attempted"] == 5
         assert "latency_ms" in blob
         assert "telemetry" in blob
+
+
+class TestPersistenceModes:
+    """Write volume is reported so it can be compared, not assumed."""
+
+    async def test_report_carries_per_stream_write_volume(self, tmp_path):
+        report = await run_executor(tmp_path, FakeProvider(), n=10)
+
+        ledger = report.ledger
+        assert ledger["persisting"] is True
+        assert ledger["observations"]["records"] == 10
+        assert ledger["responses"]["records"] == 10
+        assert ledger["total_bytes"] > 0
+
+    async def test_dropping_responses_cuts_bytes_roughly_in_half(self, tmp_path):
+        both = await run_executor(tmp_path / "both", FakeProvider(), n=10)
+        obs_only = await run_executor(
+            tmp_path / "obs", FakeProvider(), n=10, responses=False
+        )
+
+        assert obs_only.ledger["responses"] is None
+        assert obs_only.ledger["total_bytes"] < both.ledger["total_bytes"]
+        # Every performance number survives.
+        assert obs_only.items_attempted == both.items_attempted
+        assert obs_only.completion_rate == both.completion_rate
+
+    async def test_persisting_nothing_still_runs_and_reports(self, tmp_path):
+        # Removes the ledger from the measurement entirely, so "it was never
+        # the bottleneck" becomes a measurement rather than an assumption.
+        report = await run_executor(
+            tmp_path, FakeProvider(), n=10, observations=False, responses=False
+        )
+
+        assert report.items_attempted == 10
+        assert report.completion_rate == 1.0
+        assert report.ledger["persisting"] is False
+        assert report.ledger["total_bytes"] == 0
+        assert list(tmp_path.iterdir()) == []

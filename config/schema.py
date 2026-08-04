@@ -109,12 +109,47 @@ class RetryConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class LedgerConfig:
+    """What gets written to disk, and how.
+
+    Both streams can be switched off independently because they answer
+    different questions and cost very differently. Answer text was measured at
+    51-54% of all bytes written, and the share rises with output length -- so a
+    throughput test that never reads what the model said was paying roughly
+    double the write bandwidth for it.
+
+    * ``observations`` off, ``responses`` off -- nothing persisted. Removes the
+      ledger from the measurement entirely, which is worth doing once to
+      establish that it was never the bottleneck rather than assuming so.
+    * ``responses`` off alone -- every performance number survives at roughly
+      half the IO. The setting for a load test.
+
+    Turning ``observations`` off means the run cannot be resumed, since resume
+    reads them. That is a warning at run time rather than an error: it is a
+    legitimate thing to want, and the cost is paying twice on a rerun.
+    """
+
+    observations: bool = True
+    responses: bool = True
+    #: Records held in memory before the writer applies backpressure. Raising
+    #: it buys tolerance of a slow disk at the cost of more to lose on a crash.
+    queue_size: int = 4096
+    #: Records coalesced into one write. Larger means fewer, bigger writes.
+    batch_max: int = 64
+
+    @property
+    def persisting(self) -> bool:
+        return self.observations or self.responses
+
+
+@dataclass(frozen=True, slots=True)
 class RunConfig:
     """Everything one run needs, resolved."""
 
     provider: ProviderConfig = field(default_factory=ProviderConfig)
     regulator: RegulatorConfig = field(default_factory=RegulatorConfig)
     retry: RetryConfig = field(default_factory=RetryConfig)
+    ledger: LedgerConfig = field(default_factory=LedgerConfig)
     profiles: Mapping[str, ProfileConfig] = field(
         default_factory=lambda: {"brand_ranking": ProfileConfig()}
     )
@@ -137,6 +172,7 @@ class RunConfig:
         _check_types(self.provider, "provider")
         _check_types(self.regulator, "regulator")
         _check_types(self.retry, "retry")
+        _check_types(self.ledger, "ledger")
         for name, profile in self.profiles.items():
             _check_types(profile, f"profiles.{name}")
 
@@ -153,6 +189,8 @@ class RunConfig:
                 f"concurrency"
             )
         # Instantiating these raises on anything individually invalid.
+        if self.ledger.queue_size < 1 or self.ledger.batch_max < 1:
+            raise ValueError("ledger.queue_size and ledger.batch_max must be >= 1")
         self.provider.transport()
         self.regulator.to_budget()
         self.retry.to_policy()
@@ -210,6 +248,7 @@ class RunConfig:
             ("provider", ProviderConfig),
             ("regulator", RegulatorConfig),
             ("retry", RetryConfig),
+            ("ledger", LedgerConfig),
         ):
             if name in data:
                 sections[name] = replace(getattr(self, name), **dict(data[name]))
@@ -226,7 +265,8 @@ class RunConfig:
                 sections[scalar] = data[scalar]
 
         unknown = set(data) - {
-            "provider", "regulator", "retry", "profiles", "workers", "run_dir", "resume"
+            "provider", "regulator", "retry", "ledger", "profiles",
+            "workers", "run_dir", "resume",
         }
         if unknown:
             # A typo'd key that is silently ignored is a setting the operator
@@ -306,6 +346,7 @@ def _read_toml(path: str | os.PathLike[str]) -> dict[str, Any]:
 
 
 __all__ = [
+    "LedgerConfig",
     "ProfileConfig",
     "ProviderConfig",
     "RegulatorConfig",

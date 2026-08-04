@@ -156,6 +156,7 @@ sweeping a single dimension without editing the file.
 | `--token-budget N` | Output tokens per minute |
 | `--workers N` | Worker tasks |
 | `--deadline-s N` | Stop after N seconds |
+| `--persist MODE` | `all` (default), `observations` (drop answer text), `none` |
 | `--no-resume` | Reissue everything, ignoring prior records |
 | `--progress-every N` | Progress line frequency |
 
@@ -176,6 +177,36 @@ cannot change on a reissue are skipped:
 `clipped` is reissued because it is usually a mis-sized output cap, which is
 fixable. Reissuing a prompt block would buy an identical answer and a second
 bill.
+
+### Persistence
+
+The two streams can be switched off independently, from the workload's
+`config.ledger` block or with `--persist`:
+
+| Mode | Writes | Use |
+|---|---|---|
+| `all` | both streams | Normal runs |
+| `observations` | performance only | Load testing — every metric survives at roughly half the IO |
+| `none` | nothing | Establishing that the ledger is not the bottleneck |
+
+**`--persist none` and `--persist observations` disable resume**, because
+resume reads observations. A rerun will reissue every request and pay again.
+The driver warns loudly when this applies.
+
+Measured on three otherwise identical 8-request runs:
+
+| mode | bytes written | upstream p50 | throughput |
+|---|---|---|---|
+| `all` | 13,801 | 4,433ms | 1.22 req/s |
+| `observations` | 6,393 | 4,638ms | 0.51 req/s |
+| `none` | 0 | 4,394ms | 1.20 req/s |
+
+Write volume halves as expected. **Throughput does not improve** — and the
+middle run being slowest while writing least is the proof: its `upstream_p95`
+was 10,539ms against ~6,400ms for the others, so one slow response from Vertex
+moved it, not the disk. At ~5s per request, writing 14KB is nothing. The
+setting earns its keep on short-output profiles at high request rates, and on
+storage volume at scale — not on latency here.
 
 ### Interrupting
 

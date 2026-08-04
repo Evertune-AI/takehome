@@ -169,3 +169,26 @@ class TestConfigLayering:
     def test_explicit_name_wins(self, tmp_path):
         path = write(tmp_path, {"name": "chosen", **MINIMAL}, name="ignored.json")
         assert Workload.load(path, env={}).name == "chosen"
+
+
+class TestPersistenceFromWorkload:
+    def test_workload_can_disable_the_response_stream(self, tmp_path):
+        path = write(tmp_path, {"config": {"ledger": {"responses": False}}, **MINIMAL})
+        config = Workload.load(path, env={}).config
+        assert config.ledger.observations is True
+        assert config.ledger.responses is False
+
+    def test_workload_can_disable_all_persistence(self, tmp_path):
+        path = write(tmp_path, {
+            "config": {"ledger": {"observations": False, "responses": False}},
+            **MINIMAL,
+        })
+        assert Workload.load(path, env={}).config.ledger.persisting is False
+
+    def test_cli_persist_override_beats_the_workload(self, tmp_path):
+        # So a sweep can turn writing off without editing the experiment file.
+        path = write(tmp_path, {"config": {"ledger": {"responses": True}}, **MINIMAL})
+        workload = Workload.load(
+            path, env={}, overrides={"ledger": {"observations": True, "responses": False}}
+        )
+        assert workload.config.ledger.responses is False

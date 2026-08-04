@@ -15,6 +15,7 @@ from .descriptor import (
 )
 from .workload import Workload, WorkloadError
 from .schema import (
+    LedgerConfig,
     ProfileConfig,
     ProviderConfig,
     RegulatorConfig,
@@ -25,6 +26,7 @@ from .schema import (
 __all__ = [
     "DESCRIPTOR_FILENAME",
     "DESCRIPTOR_VERSION",
+    "LedgerConfig",
     "ProfileConfig",
     "ProviderConfig",
     "RegulatorConfig",

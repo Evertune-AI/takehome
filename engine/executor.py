@@ -132,6 +132,9 @@ class ExecutionReport:
     latency: LatencySummary = field(default_factory=LatencySummary)
     telemetry: TelemetrySummary | None = None
     regulator: dict[str, Any] = field(default_factory=dict)
+    #: Bytes and record counts per stream. Reported so "was the ledger the
+    #: bottleneck" is answered from a number rather than assumed either way.
+    ledger: dict[str, Any] = field(default_factory=dict)
     stopped_early: bool = False
 
     @property
@@ -185,6 +188,7 @@ class ExecutionReport:
             "latency_ms": self.latency.as_record(),
             "telemetry": self.telemetry.as_record() if self.telemetry else None,
             "regulator": self.regulator,
+            "ledger": self.ledger,
             "stopped_early": self.stopped_early,
         }
 
@@ -305,8 +309,12 @@ class Executor:
                 self._elapsed, self._upstream, self._dispatch, self._gate
             )
             self._report.regulator = _regulator_stats(self._regulator)
-            # Everything issued must be on disk before the report is believed.
+            # Everything issued must be on disk before the report is believed --
+            # and before write volume is read, since the counters only advance
+            # as batches reach the file. Reading them first reports whatever
+            # happened to have flushed, which on a fast run is nothing.
             await self._ledger.drain()
+            self._report.ledger = _ledger_stats(self._ledger)
 
         # Surface a worker failure only after every sibling has settled and
         # the records they produced are safely written.
@@ -421,6 +429,24 @@ class Executor:
         outcome = self._progress(snapshot)
         if asyncio.iscoroutine(outcome):
             await outcome
+
+
+def _ledger_stats(ledger: RunLedger) -> dict[str, Any]:
+    """Per-stream write volume, plus the totals worth comparing across runs."""
+    stats: dict[str, Any] = {"persisting": ledger.persisting}
+    total_bytes = 0
+    for name, stream in ledger.stats.items():
+        if stream is None:
+            stats[name] = None
+            continue
+        stats[name] = {
+            "records": stream.written,
+            "bytes": stream.bytes_written,
+            "batches": stream.batches,
+        }
+        total_bytes += stream.bytes_written
+    stats["total_bytes"] = total_bytes
+    return stats
 
 
 def _regulator_stats(regulator: FlowRegulator) -> dict[str, Any]:

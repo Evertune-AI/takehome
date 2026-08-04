@@ -214,3 +214,54 @@ class TestRunDescriptor:
         ids = {new_batch_id() for _ in range(50)}
         assert len(ids) == 50
         assert sorted(ids) == sorted(ids, key=str)
+
+
+class TestLedgerConfig:
+    """Persistence is configurable because the ledger is a plausible bottleneck.
+
+    Answer text was 51-54% of all bytes written, so a throughput test that
+    never reads it was paying roughly double the write bandwidth. Being able to
+    switch both streams off is how "the ledger was never the constraint" stops
+    being an assumption and becomes a measurement.
+    """
+
+    def test_defaults_persist_everything(self):
+        ledger = RunConfig.load(env={}).ledger
+        assert ledger.observations is True
+        assert ledger.responses is True
+        assert ledger.persisting is True
+
+    def test_responses_can_be_disabled_for_load_testing(self):
+        config = RunConfig.from_mapping({"ledger": {"responses": False}}, env={})
+        assert config.ledger.observations is True
+        assert config.ledger.responses is False
+        assert config.ledger.persisting is True  # performance data survives
+
+    def test_everything_can_be_disabled(self):
+        config = RunConfig.from_mapping(
+            {"ledger": {"observations": False, "responses": False}}, env={}
+        )
+        assert config.ledger.persisting is False
+
+    def test_io_shape_is_tunable(self):
+        config = RunConfig.from_mapping(
+            {"ledger": {"queue_size": 128, "batch_max": 8}}, env={}
+        )
+        assert config.ledger.queue_size == 128
+        assert config.ledger.batch_max == 8
+
+    @pytest.mark.parametrize("bad", [{"queue_size": 0}, {"batch_max": 0}])
+    def test_nonsense_io_shape_is_rejected(self, bad):
+        with pytest.raises(ValueError, match="must be >= 1"):
+            RunConfig.from_mapping({"ledger": bad}, env={})
+
+    def test_wrong_type_names_the_key(self):
+        with pytest.raises(ValueError, match=r"ledger\.responses must be bool"):
+            RunConfig.from_mapping({"ledger": {"responses": "yes"}}, env={})
+
+    def test_ledger_settings_reach_the_descriptor(self):
+        # A run's persistence mode changes what its numbers mean, so it has to
+        # be recoverable from the descriptor later.
+        config = RunConfig.from_mapping({"ledger": {"responses": False}}, env={})
+        descriptor = RunDescriptor.create(config)
+        assert descriptor.config["ledger"]["responses"] is False

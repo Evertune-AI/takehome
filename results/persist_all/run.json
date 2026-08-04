@@ -1,0 +1,154 @@
+{
+  "batch_id": "2026-08-04T01:21:58Z-bc39",
+  "config": {
+    "provider": {
+      "project": null,
+      "location": "us-central1",
+      "model": "gemini-2.5-flash",
+      "max_concurrent": 8,
+      "max_keepalive": null,
+      "timeout_s": 600.0
+    },
+    "regulator": {
+      "token_budget_per_min": 60000,
+      "max_concurrent": 8,
+      "burst_seconds": 10.0
+    },
+    "retry": {
+      "max_attempts": 4,
+      "deadline_s": 120.0,
+      "base_delay_s": 0.5,
+      "max_delay_s": 30.0
+    },
+    "ledger": {
+      "observations": true,
+      "responses": true,
+      "queue_size": 4096,
+      "batch_max": 64
+    },
+    "profiles": {
+      "brand_ranking": {
+        "projected_output_tokens": 600,
+        "thinking_budget": 1024,
+        "output_margin_tokens": 256,
+        "min_expected_chars": 32,
+        "temperature": 0.0
+      },
+      "no_thinking_baseline": {
+        "projected_output_tokens": 600,
+        "thinking_budget": 0,
+        "output_margin_tokens": 256,
+        "min_expected_chars": 32,
+        "temperature": 0.0
+      }
+    },
+    "workers": 8,
+    "run_dir": "results",
+    "resume": false
+  },
+  "environment": {
+    "python": "3.14.6",
+    "platform": "Windows-11-10.0.26200-SP0",
+    "hostname": "Lighthouse",
+    "cpu_count": 24,
+    "git_revision": "8f421c4-dirty",
+    "packages": {
+      "google-genai": "2.14.0",
+      "httpx": "0.28.1",
+      "google-auth": "2.56.2"
+    }
+  },
+  "descriptor_version": 1,
+  "started_at": "2026-08-04T01:21:59.027Z",
+  "finished_at": "2026-08-04T01:22:05.581Z",
+  "items_total": 8,
+  "items_skipped": 0,
+  "items_attempted": 8,
+  "dispositions": {
+    "complete": 8
+  },
+  "billed_output_tokens": 4991,
+  "input_tokens": 243,
+  "preflight": {
+    "credentials_ms": 0.0,
+    "refresh_ms": 64.7695999359712,
+    "probe_ms": 515.0717999786139
+  },
+  "notes": {
+    "workload": {
+      "path": "workloads\\geo_sample.json",
+      "name": "geo_sample",
+      "description": "Real-domain GEO corpus: brand rankings, head-to-head comparisons and attribute-leader questions across eight categories. A stand-in for the production corpus, not generated filler."
+    },
+    "execution": {
+      "batch_id": "2026-08-04T01:21:58Z-bc39",
+      "items_total": 8,
+      "items_skipped": 0,
+      "items_attempted": 8,
+      "dispositions": {
+        "complete": 8
+      },
+      "completion_rate": 1.0,
+      "clipped_rate": 0.0,
+      "throughput_rps": 1.2218,
+      "duration_s": 6.548,
+      "input_tokens": 243,
+      "billed_output_tokens": 4991,
+      "cached_input_tokens": 0,
+      "retried": 0,
+      "latency_ms": {
+        "count": 8,
+        "elapsed_p50": 4433.294,
+        "elapsed_p95": 6349.352,
+        "elapsed_p99": 6462.616,
+        "elapsed_max": 6490.931,
+        "upstream_p50": 4433.194,
+        "upstream_p95": 6349.314,
+        "dispatch_p95": 3.178,
+        "gate_p95": 2431.22
+      },
+      "telemetry": {
+        "samples": 3,
+        "duration_s": 6.547939599957317,
+        "have_process_metrics": true,
+        "loop_lag_ms_mean": 9.466866690975925,
+        "loop_lag_ms_p95": 11.322600021958351,
+        "loop_lag_ms_max": 11.362300021573901,
+        "active_tasks_max": 12,
+        "cpu_percent_mean": 1.2,
+        "cpu_percent_max": 2.8,
+        "rss_bytes_max": 123408384,
+        "open_descriptors_max": 278,
+        "descriptor_limit": null,
+        "warnings": []
+      },
+      "regulator": {
+        "issued": 8,
+        "settled": 8,
+        "throttle_signals": 0,
+        "projected_tokens": 12992,
+        "actual_tokens": 4991,
+        "projection_error": 0.3842,
+        "mean_gate_delay_ms": 546.85,
+        "max_gate_delay_ms": 3000.168
+      },
+      "ledger": {
+        "persisting": true,
+        "observations": {
+          "records": 8,
+          "bytes": 6393,
+          "batches": 8
+        },
+        "responses": {
+          "records": 8,
+          "bytes": 7408,
+          "batches": 8
+        },
+        "total_bytes": 13801
+      },
+      "stopped_early": false
+    }
+  },
+  "duration_s": 6.554,
+  "completion_rate": 1.0
+}
