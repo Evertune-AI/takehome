@@ -125,10 +125,14 @@ def build(concurrency: int, count: int, corpus: list[dict], defaults: dict) -> d
                     # Sized from a smoke test, not from the mean. Most answers
                     # land at 144-206 tokens, but head-to-head comparison
                     # prompts run far longer -- a 428 cap clipped 10% of a
-                    # 10-request sample, all of them that template. A clipped
-                    # run is worthless twice over: the failures are mine rather
-                    # than the vendor's, and truncated requests *finish sooner*,
-                    # so they would flatter the throughput at every level.
+                    # 10-request sample, all of them that template. The run
+                    # would then report ~90% completion at every level and read
+                    # as Vertex refusing a tenth of the traffic, when the cap
+                    # was mine. (Truncation also shortens generation, but
+                    # measured here that was noise -- 3678ms clipped against
+                    # 3657ms complete, because the answer only wanted 466
+                    # tokens. It matters when the gap is wide: a 50-token cap
+                    # against an answer wanting ~867 returned 9x faster.)
                     "projected_output_tokens": 800,
                     "output_margin_tokens": 256,
                     "min_expected_chars": 16,

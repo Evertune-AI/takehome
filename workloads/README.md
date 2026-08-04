@@ -34,9 +34,20 @@ production latency or cost**, and are not meant to.
 The output cap is 1056 tokens, sized from a smoke test rather than from the
 mean. Most answers land at 144–206 tokens, but head-to-head comparison prompts
 run far longer: a 428 cap clipped 10% of a 10-request sample, every one of them
-that template. A clipped run is worthless twice over — the failures are ours
-rather than the vendor's, and truncated requests *finish sooner*, so they
-flatter the throughput at every level.
+that template.
+
+**The failures would have been ours, not the vendor's.** A sweep run that way
+reports ~90% completion at every level, and anyone reading it concludes Vertex
+refused a tenth of the traffic. That is exactly the confusion this harness
+exists to prevent, so it is worth a smoke test before every sweep.
+
+Truncation also cuts generation short, which in principle flatters latency.
+Measured here it did not: the same prompt returned in 3,678ms clipped at 428
+tokens against 3,657ms complete at 1,056 — noise, because the answer only
+wanted 466. The effect scales with how far below the natural length the cap
+sits, and becomes large when the gap is: a 50-token cap against an answer
+wanting ~867 returned in 799ms against 7,368ms. Worth knowing about, not worth
+worrying about at this magnitude.
 
 ```bash
 python scripts/make_sweep.py            # regenerate the files
