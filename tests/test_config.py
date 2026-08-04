@@ -385,5 +385,7 @@ class TestUnboundedOutputCap:
     def test_the_sweep_workloads_send_no_cap(self):
         from config.workload import Workload
 
-        workload = Workload.load("workloads/sweep_c0100.json", env={})
+        workload = Workload.load(
+            "workloads/basic_no_persistence/sweep_c0100.json", env={}
+        )
         assert workload.config.profile("short").max_output_tokens is None

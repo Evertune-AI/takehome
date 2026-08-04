@@ -1,6 +1,6 @@
 {
   "name": "sweep_c0001",
-  "description": "Concurrency sweep, level 1. Real GEO prompts replayed, reasoning disabled for short cheap requests, harness limits removed and retries off so any ceiling reached is a real one.",
+  "description": "Concurrency sweep, level 1, performance records only. Real GEO prompts replayed, reasoning disabled for short cheap requests, harness limits removed and retries off so any ceiling reached is a real one.",
   "config": {
     "workers": 1,
     "run_dir": "results",

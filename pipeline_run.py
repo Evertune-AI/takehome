@@ -106,7 +106,9 @@ async def run(args: argparse.Namespace) -> int:
     config = workload.config
     items = workload.items
 
-    run_dir = Path(config.run_dir) / (args.run or workload.name)
+    # Mirrors the workload's own sub-path, so results/ has the same shape as
+    # workloads/ and two variants of one sweep cannot collide.
+    run_dir = workload.results_dir(args.run)
     already_done = completed_item_ids(run_dir) if config.resume else set()
     skipped = sum(1 for item in items if item.item_id in already_done)
     plan = estimate(items, skipped)

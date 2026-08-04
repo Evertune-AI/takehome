@@ -1,20 +1,20 @@
 {
-  "name": "sweep_c0100",
-  "description": "Concurrency sweep, level 100. Real GEO prompts replayed, reasoning disabled for short cheap requests, harness limits removed and retries off so any ceiling reached is a real one.",
+  "name": "sweep_c0050",
+  "description": "Concurrency sweep, level 50, performance records only. Real GEO prompts replayed, reasoning disabled for short cheap requests, harness limits removed and retries off so any ceiling reached is a real one.",
   "config": {
-    "workers": 100,
+    "workers": 50,
     "run_dir": "results",
     "resume": true,
     "provider": {
       "location": "us-central1",
       "model": "gemini-2.5-flash",
-      "max_concurrent": 100,
-      "max_keepalive": 100,
+      "max_concurrent": 50,
+      "max_keepalive": 50,
       "timeout_s": 120.0
     },
     "regulator": {
       "token_budget_per_min": 1000000000,
-      "max_concurrent": 100,
+      "max_concurrent": 50,
       "burst_seconds": 600.0
     },
     "retry": {
@@ -43,7 +43,7 @@
   },
   "requests": [
     {
-      "item_id": "c0100-00000",
+      "item_id": "c0050-00000",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -58,7 +58,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00001",
+      "item_id": "c0050-00001",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "trail runners",
@@ -73,7 +73,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00002",
+      "item_id": "c0050-00002",
       "template_id": "top5-by-category-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -88,7 +88,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00003",
+      "item_id": "c0050-00003",
       "template_id": "top5-by-category-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -103,7 +103,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00004",
+      "item_id": "c0050-00004",
       "template_id": "top5-by-category-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -118,7 +118,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00005",
+      "item_id": "c0050-00005",
       "template_id": "top5-by-category-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -133,7 +133,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00006",
+      "item_id": "c0050-00006",
       "template_id": "top5-by-category-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -148,7 +148,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00007",
+      "item_id": "c0050-00007",
       "template_id": "top5-by-category-v1",
       "category": "mattresses",
       "audience": "side sleepers",
@@ -163,7 +163,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00008",
+      "item_id": "c0050-00008",
       "template_id": "head-to-head-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -175,7 +175,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00009",
+      "item_id": "c0050-00009",
       "template_id": "head-to-head-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -187,7 +187,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00010",
+      "item_id": "c0050-00010",
       "template_id": "head-to-head-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -199,7 +199,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00011",
+      "item_id": "c0050-00011",
       "template_id": "head-to-head-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -211,7 +211,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00012",
+      "item_id": "c0050-00012",
       "template_id": "attribute-leader-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -220,7 +220,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00013",
+      "item_id": "c0050-00013",
       "template_id": "attribute-leader-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -229,7 +229,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00014",
+      "item_id": "c0050-00014",
       "template_id": "attribute-leader-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -238,7 +238,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00015",
+      "item_id": "c0050-00015",
       "template_id": "attribute-leader-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -247,7 +247,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00016",
+      "item_id": "c0050-00016",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -262,7 +262,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00017",
+      "item_id": "c0050-00017",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "trail runners",
@@ -277,7 +277,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00018",
+      "item_id": "c0050-00018",
       "template_id": "top5-by-category-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -292,7 +292,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00019",
+      "item_id": "c0050-00019",
       "template_id": "top5-by-category-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -307,7 +307,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00020",
+      "item_id": "c0050-00020",
       "template_id": "top5-by-category-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -322,7 +322,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00021",
+      "item_id": "c0050-00021",
       "template_id": "top5-by-category-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -337,7 +337,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00022",
+      "item_id": "c0050-00022",
       "template_id": "top5-by-category-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -352,7 +352,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00023",
+      "item_id": "c0050-00023",
       "template_id": "top5-by-category-v1",
       "category": "mattresses",
       "audience": "side sleepers",
@@ -367,7 +367,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00024",
+      "item_id": "c0050-00024",
       "template_id": "head-to-head-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -379,7 +379,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00025",
+      "item_id": "c0050-00025",
       "template_id": "head-to-head-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -391,7 +391,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00026",
+      "item_id": "c0050-00026",
       "template_id": "head-to-head-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -403,7 +403,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00027",
+      "item_id": "c0050-00027",
       "template_id": "head-to-head-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -415,7 +415,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00028",
+      "item_id": "c0050-00028",
       "template_id": "attribute-leader-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -424,7 +424,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00029",
+      "item_id": "c0050-00029",
       "template_id": "attribute-leader-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -433,7 +433,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00030",
+      "item_id": "c0050-00030",
       "template_id": "attribute-leader-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -442,7 +442,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00031",
+      "item_id": "c0050-00031",
       "template_id": "attribute-leader-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -451,7 +451,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00032",
+      "item_id": "c0050-00032",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -466,7 +466,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00033",
+      "item_id": "c0050-00033",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "trail runners",
@@ -481,7 +481,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00034",
+      "item_id": "c0050-00034",
       "template_id": "top5-by-category-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -496,7 +496,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00035",
+      "item_id": "c0050-00035",
       "template_id": "top5-by-category-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -511,7 +511,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00036",
+      "item_id": "c0050-00036",
       "template_id": "top5-by-category-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -526,7 +526,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00037",
+      "item_id": "c0050-00037",
       "template_id": "top5-by-category-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -541,7 +541,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00038",
+      "item_id": "c0050-00038",
       "template_id": "top5-by-category-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -556,7 +556,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00039",
+      "item_id": "c0050-00039",
       "template_id": "top5-by-category-v1",
       "category": "mattresses",
       "audience": "side sleepers",
@@ -571,7 +571,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00040",
+      "item_id": "c0050-00040",
       "template_id": "head-to-head-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -583,7 +583,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00041",
+      "item_id": "c0050-00041",
       "template_id": "head-to-head-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -595,7 +595,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00042",
+      "item_id": "c0050-00042",
       "template_id": "head-to-head-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -607,7 +607,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00043",
+      "item_id": "c0050-00043",
       "template_id": "head-to-head-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -619,7 +619,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00044",
+      "item_id": "c0050-00044",
       "template_id": "attribute-leader-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -628,7 +628,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00045",
+      "item_id": "c0050-00045",
       "template_id": "attribute-leader-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -637,7 +637,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00046",
+      "item_id": "c0050-00046",
       "template_id": "attribute-leader-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -646,7 +646,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00047",
+      "item_id": "c0050-00047",
       "template_id": "attribute-leader-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -655,7 +655,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00048",
+      "item_id": "c0050-00048",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -670,7 +670,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00049",
+      "item_id": "c0050-00049",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "trail runners",
@@ -685,7 +685,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00050",
+      "item_id": "c0050-00050",
       "template_id": "top5-by-category-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -700,7 +700,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00051",
+      "item_id": "c0050-00051",
       "template_id": "top5-by-category-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -715,7 +715,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00052",
+      "item_id": "c0050-00052",
       "template_id": "top5-by-category-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -730,7 +730,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00053",
+      "item_id": "c0050-00053",
       "template_id": "top5-by-category-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -745,7 +745,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00054",
+      "item_id": "c0050-00054",
       "template_id": "top5-by-category-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -760,7 +760,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00055",
+      "item_id": "c0050-00055",
       "template_id": "top5-by-category-v1",
       "category": "mattresses",
       "audience": "side sleepers",
@@ -775,7 +775,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00056",
+      "item_id": "c0050-00056",
       "template_id": "head-to-head-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -787,7 +787,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00057",
+      "item_id": "c0050-00057",
       "template_id": "head-to-head-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -799,7 +799,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00058",
+      "item_id": "c0050-00058",
       "template_id": "head-to-head-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -811,7 +811,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00059",
+      "item_id": "c0050-00059",
       "template_id": "head-to-head-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -823,7 +823,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00060",
+      "item_id": "c0050-00060",
       "template_id": "attribute-leader-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -832,7 +832,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00061",
+      "item_id": "c0050-00061",
       "template_id": "attribute-leader-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -841,7 +841,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00062",
+      "item_id": "c0050-00062",
       "template_id": "attribute-leader-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -850,7 +850,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00063",
+      "item_id": "c0050-00063",
       "template_id": "attribute-leader-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -859,7 +859,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00064",
+      "item_id": "c0050-00064",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -874,7 +874,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00065",
+      "item_id": "c0050-00065",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "trail runners",
@@ -889,7 +889,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00066",
+      "item_id": "c0050-00066",
       "template_id": "top5-by-category-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -904,7 +904,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00067",
+      "item_id": "c0050-00067",
       "template_id": "top5-by-category-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -919,7 +919,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00068",
+      "item_id": "c0050-00068",
       "template_id": "top5-by-category-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -934,7 +934,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00069",
+      "item_id": "c0050-00069",
       "template_id": "top5-by-category-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -949,7 +949,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00070",
+      "item_id": "c0050-00070",
       "template_id": "top5-by-category-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -964,7 +964,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00071",
+      "item_id": "c0050-00071",
       "template_id": "top5-by-category-v1",
       "category": "mattresses",
       "audience": "side sleepers",
@@ -979,7 +979,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00072",
+      "item_id": "c0050-00072",
       "template_id": "head-to-head-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -991,7 +991,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00073",
+      "item_id": "c0050-00073",
       "template_id": "head-to-head-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -1003,7 +1003,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00074",
+      "item_id": "c0050-00074",
       "template_id": "head-to-head-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -1015,7 +1015,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00075",
+      "item_id": "c0050-00075",
       "template_id": "head-to-head-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -1027,7 +1027,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00076",
+      "item_id": "c0050-00076",
       "template_id": "attribute-leader-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -1036,7 +1036,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00077",
+      "item_id": "c0050-00077",
       "template_id": "attribute-leader-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -1045,7 +1045,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00078",
+      "item_id": "c0050-00078",
       "template_id": "attribute-leader-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -1054,7 +1054,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00079",
+      "item_id": "c0050-00079",
       "template_id": "attribute-leader-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -1063,7 +1063,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00080",
+      "item_id": "c0050-00080",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -1078,7 +1078,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00081",
+      "item_id": "c0050-00081",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "trail runners",
@@ -1093,7 +1093,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00082",
+      "item_id": "c0050-00082",
       "template_id": "top5-by-category-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -1108,7 +1108,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00083",
+      "item_id": "c0050-00083",
       "template_id": "top5-by-category-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -1123,7 +1123,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00084",
+      "item_id": "c0050-00084",
       "template_id": "top5-by-category-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -1138,7 +1138,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00085",
+      "item_id": "c0050-00085",
       "template_id": "top5-by-category-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -1153,7 +1153,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00086",
+      "item_id": "c0050-00086",
       "template_id": "top5-by-category-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -1168,7 +1168,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00087",
+      "item_id": "c0050-00087",
       "template_id": "top5-by-category-v1",
       "category": "mattresses",
       "audience": "side sleepers",
@@ -1183,7 +1183,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00088",
+      "item_id": "c0050-00088",
       "template_id": "head-to-head-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -1195,7 +1195,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00089",
+      "item_id": "c0050-00089",
       "template_id": "head-to-head-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -1207,7 +1207,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00090",
+      "item_id": "c0050-00090",
       "template_id": "head-to-head-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -1219,7 +1219,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00091",
+      "item_id": "c0050-00091",
       "template_id": "head-to-head-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -1231,7 +1231,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00092",
+      "item_id": "c0050-00092",
       "template_id": "attribute-leader-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -1240,7 +1240,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00093",
+      "item_id": "c0050-00093",
       "template_id": "attribute-leader-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -1249,7 +1249,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00094",
+      "item_id": "c0050-00094",
       "template_id": "attribute-leader-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -1258,7 +1258,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00095",
+      "item_id": "c0050-00095",
       "template_id": "attribute-leader-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -1267,7 +1267,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00096",
+      "item_id": "c0050-00096",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -1282,7 +1282,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00097",
+      "item_id": "c0050-00097",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "trail runners",
@@ -1297,7 +1297,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00098",
+      "item_id": "c0050-00098",
       "template_id": "top5-by-category-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -1312,7 +1312,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00099",
+      "item_id": "c0050-00099",
       "template_id": "top5-by-category-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -1327,7 +1327,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00100",
+      "item_id": "c0050-00100",
       "template_id": "top5-by-category-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -1342,7 +1342,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00101",
+      "item_id": "c0050-00101",
       "template_id": "top5-by-category-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -1357,7 +1357,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00102",
+      "item_id": "c0050-00102",
       "template_id": "top5-by-category-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -1372,7 +1372,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00103",
+      "item_id": "c0050-00103",
       "template_id": "top5-by-category-v1",
       "category": "mattresses",
       "audience": "side sleepers",
@@ -1387,7 +1387,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00104",
+      "item_id": "c0050-00104",
       "template_id": "head-to-head-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -1399,7 +1399,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00105",
+      "item_id": "c0050-00105",
       "template_id": "head-to-head-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -1411,7 +1411,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00106",
+      "item_id": "c0050-00106",
       "template_id": "head-to-head-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -1423,7 +1423,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00107",
+      "item_id": "c0050-00107",
       "template_id": "head-to-head-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -1435,7 +1435,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00108",
+      "item_id": "c0050-00108",
       "template_id": "attribute-leader-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -1444,7 +1444,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00109",
+      "item_id": "c0050-00109",
       "template_id": "attribute-leader-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -1453,7 +1453,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00110",
+      "item_id": "c0050-00110",
       "template_id": "attribute-leader-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -1462,7 +1462,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00111",
+      "item_id": "c0050-00111",
       "template_id": "attribute-leader-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -1471,7 +1471,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00112",
+      "item_id": "c0050-00112",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -1486,7 +1486,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00113",
+      "item_id": "c0050-00113",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "trail runners",
@@ -1501,7 +1501,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00114",
+      "item_id": "c0050-00114",
       "template_id": "top5-by-category-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -1516,7 +1516,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00115",
+      "item_id": "c0050-00115",
       "template_id": "top5-by-category-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -1531,7 +1531,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00116",
+      "item_id": "c0050-00116",
       "template_id": "top5-by-category-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -1546,7 +1546,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00117",
+      "item_id": "c0050-00117",
       "template_id": "top5-by-category-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -1561,7 +1561,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00118",
+      "item_id": "c0050-00118",
       "template_id": "top5-by-category-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -1576,7 +1576,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00119",
+      "item_id": "c0050-00119",
       "template_id": "top5-by-category-v1",
       "category": "mattresses",
       "audience": "side sleepers",
@@ -1591,7 +1591,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00120",
+      "item_id": "c0050-00120",
       "template_id": "head-to-head-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -1603,7 +1603,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00121",
+      "item_id": "c0050-00121",
       "template_id": "head-to-head-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -1615,7 +1615,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00122",
+      "item_id": "c0050-00122",
       "template_id": "head-to-head-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -1627,7 +1627,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00123",
+      "item_id": "c0050-00123",
       "template_id": "head-to-head-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -1639,7 +1639,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00124",
+      "item_id": "c0050-00124",
       "template_id": "attribute-leader-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -1648,7 +1648,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00125",
+      "item_id": "c0050-00125",
       "template_id": "attribute-leader-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -1657,7 +1657,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00126",
+      "item_id": "c0050-00126",
       "template_id": "attribute-leader-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -1666,7 +1666,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00127",
+      "item_id": "c0050-00127",
       "template_id": "attribute-leader-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -1675,7 +1675,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00128",
+      "item_id": "c0050-00128",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -1690,7 +1690,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00129",
+      "item_id": "c0050-00129",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "trail runners",
@@ -1705,7 +1705,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00130",
+      "item_id": "c0050-00130",
       "template_id": "top5-by-category-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -1720,7 +1720,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00131",
+      "item_id": "c0050-00131",
       "template_id": "top5-by-category-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -1735,7 +1735,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00132",
+      "item_id": "c0050-00132",
       "template_id": "top5-by-category-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -1750,7 +1750,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00133",
+      "item_id": "c0050-00133",
       "template_id": "top5-by-category-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -1765,7 +1765,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00134",
+      "item_id": "c0050-00134",
       "template_id": "top5-by-category-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -1780,7 +1780,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00135",
+      "item_id": "c0050-00135",
       "template_id": "top5-by-category-v1",
       "category": "mattresses",
       "audience": "side sleepers",
@@ -1795,7 +1795,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00136",
+      "item_id": "c0050-00136",
       "template_id": "head-to-head-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -1807,7 +1807,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00137",
+      "item_id": "c0050-00137",
       "template_id": "head-to-head-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -1819,7 +1819,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00138",
+      "item_id": "c0050-00138",
       "template_id": "head-to-head-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -1831,7 +1831,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00139",
+      "item_id": "c0050-00139",
       "template_id": "head-to-head-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -1843,7 +1843,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00140",
+      "item_id": "c0050-00140",
       "template_id": "attribute-leader-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -1852,7 +1852,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00141",
+      "item_id": "c0050-00141",
       "template_id": "attribute-leader-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -1861,7 +1861,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00142",
+      "item_id": "c0050-00142",
       "template_id": "attribute-leader-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -1870,7 +1870,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00143",
+      "item_id": "c0050-00143",
       "template_id": "attribute-leader-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -1879,7 +1879,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00144",
+      "item_id": "c0050-00144",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -1894,7 +1894,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00145",
+      "item_id": "c0050-00145",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "trail runners",
@@ -1909,7 +1909,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00146",
+      "item_id": "c0050-00146",
       "template_id": "top5-by-category-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -1924,7 +1924,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00147",
+      "item_id": "c0050-00147",
       "template_id": "top5-by-category-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -1939,7 +1939,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00148",
+      "item_id": "c0050-00148",
       "template_id": "top5-by-category-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -1954,7 +1954,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00149",
+      "item_id": "c0050-00149",
       "template_id": "top5-by-category-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -1969,7 +1969,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00150",
+      "item_id": "c0050-00150",
       "template_id": "top5-by-category-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -1984,7 +1984,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00151",
+      "item_id": "c0050-00151",
       "template_id": "top5-by-category-v1",
       "category": "mattresses",
       "audience": "side sleepers",
@@ -1999,7 +1999,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00152",
+      "item_id": "c0050-00152",
       "template_id": "head-to-head-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -2011,7 +2011,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00153",
+      "item_id": "c0050-00153",
       "template_id": "head-to-head-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -2023,7 +2023,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00154",
+      "item_id": "c0050-00154",
       "template_id": "head-to-head-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -2035,7 +2035,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00155",
+      "item_id": "c0050-00155",
       "template_id": "head-to-head-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -2047,7 +2047,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00156",
+      "item_id": "c0050-00156",
       "template_id": "attribute-leader-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -2056,7 +2056,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00157",
+      "item_id": "c0050-00157",
       "template_id": "attribute-leader-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -2065,7 +2065,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00158",
+      "item_id": "c0050-00158",
       "template_id": "attribute-leader-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -2074,7 +2074,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00159",
+      "item_id": "c0050-00159",
       "template_id": "attribute-leader-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -2083,7 +2083,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00160",
+      "item_id": "c0050-00160",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -2098,7 +2098,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00161",
+      "item_id": "c0050-00161",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "trail runners",
@@ -2113,7 +2113,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00162",
+      "item_id": "c0050-00162",
       "template_id": "top5-by-category-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -2128,7 +2128,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00163",
+      "item_id": "c0050-00163",
       "template_id": "top5-by-category-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -2143,7 +2143,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00164",
+      "item_id": "c0050-00164",
       "template_id": "top5-by-category-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -2158,7 +2158,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00165",
+      "item_id": "c0050-00165",
       "template_id": "top5-by-category-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -2173,7 +2173,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00166",
+      "item_id": "c0050-00166",
       "template_id": "top5-by-category-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -2188,7 +2188,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00167",
+      "item_id": "c0050-00167",
       "template_id": "top5-by-category-v1",
       "category": "mattresses",
       "audience": "side sleepers",
@@ -2203,7 +2203,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00168",
+      "item_id": "c0050-00168",
       "template_id": "head-to-head-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -2215,7 +2215,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00169",
+      "item_id": "c0050-00169",
       "template_id": "head-to-head-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -2227,7 +2227,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00170",
+      "item_id": "c0050-00170",
       "template_id": "head-to-head-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -2239,7 +2239,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00171",
+      "item_id": "c0050-00171",
       "template_id": "head-to-head-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -2251,7 +2251,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00172",
+      "item_id": "c0050-00172",
       "template_id": "attribute-leader-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -2260,7 +2260,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00173",
+      "item_id": "c0050-00173",
       "template_id": "attribute-leader-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -2269,7 +2269,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00174",
+      "item_id": "c0050-00174",
       "template_id": "attribute-leader-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -2278,7 +2278,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00175",
+      "item_id": "c0050-00175",
       "template_id": "attribute-leader-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -2287,7 +2287,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00176",
+      "item_id": "c0050-00176",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -2302,7 +2302,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00177",
+      "item_id": "c0050-00177",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "trail runners",
@@ -2317,7 +2317,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00178",
+      "item_id": "c0050-00178",
       "template_id": "top5-by-category-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -2332,7 +2332,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00179",
+      "item_id": "c0050-00179",
       "template_id": "top5-by-category-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -2347,7 +2347,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00180",
+      "item_id": "c0050-00180",
       "template_id": "top5-by-category-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -2362,7 +2362,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00181",
+      "item_id": "c0050-00181",
       "template_id": "top5-by-category-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -2377,7 +2377,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00182",
+      "item_id": "c0050-00182",
       "template_id": "top5-by-category-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -2392,7 +2392,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00183",
+      "item_id": "c0050-00183",
       "template_id": "top5-by-category-v1",
       "category": "mattresses",
       "audience": "side sleepers",
@@ -2407,7 +2407,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00184",
+      "item_id": "c0050-00184",
       "template_id": "head-to-head-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -2419,7 +2419,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00185",
+      "item_id": "c0050-00185",
       "template_id": "head-to-head-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -2431,7 +2431,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00186",
+      "item_id": "c0050-00186",
       "template_id": "head-to-head-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -2443,7 +2443,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00187",
+      "item_id": "c0050-00187",
       "template_id": "head-to-head-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -2455,7 +2455,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00188",
+      "item_id": "c0050-00188",
       "template_id": "attribute-leader-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -2464,7 +2464,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00189",
+      "item_id": "c0050-00189",
       "template_id": "attribute-leader-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -2473,7 +2473,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00190",
+      "item_id": "c0050-00190",
       "template_id": "attribute-leader-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -2482,7 +2482,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00191",
+      "item_id": "c0050-00191",
       "template_id": "attribute-leader-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -2491,7 +2491,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00192",
+      "item_id": "c0050-00192",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -2506,7 +2506,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00193",
+      "item_id": "c0050-00193",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "trail runners",
@@ -2521,7 +2521,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00194",
+      "item_id": "c0050-00194",
       "template_id": "top5-by-category-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -2536,7 +2536,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00195",
+      "item_id": "c0050-00195",
       "template_id": "top5-by-category-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -2551,7 +2551,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00196",
+      "item_id": "c0050-00196",
       "template_id": "top5-by-category-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -2566,7 +2566,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00197",
+      "item_id": "c0050-00197",
       "template_id": "top5-by-category-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -2581,7 +2581,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00198",
+      "item_id": "c0050-00198",
       "template_id": "top5-by-category-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -2596,7 +2596,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00199",
+      "item_id": "c0050-00199",
       "template_id": "top5-by-category-v1",
       "category": "mattresses",
       "audience": "side sleepers",
@@ -2611,7 +2611,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00200",
+      "item_id": "c0050-00200",
       "template_id": "head-to-head-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -2623,7 +2623,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00201",
+      "item_id": "c0050-00201",
       "template_id": "head-to-head-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -2635,7 +2635,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00202",
+      "item_id": "c0050-00202",
       "template_id": "head-to-head-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -2647,7 +2647,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00203",
+      "item_id": "c0050-00203",
       "template_id": "head-to-head-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -2659,7 +2659,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00204",
+      "item_id": "c0050-00204",
       "template_id": "attribute-leader-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -2668,7 +2668,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00205",
+      "item_id": "c0050-00205",
       "template_id": "attribute-leader-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -2677,7 +2677,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00206",
+      "item_id": "c0050-00206",
       "template_id": "attribute-leader-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -2686,7 +2686,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00207",
+      "item_id": "c0050-00207",
       "template_id": "attribute-leader-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -2695,7 +2695,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00208",
+      "item_id": "c0050-00208",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -2710,7 +2710,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00209",
+      "item_id": "c0050-00209",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "trail runners",
@@ -2725,7 +2725,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00210",
+      "item_id": "c0050-00210",
       "template_id": "top5-by-category-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -2740,7 +2740,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00211",
+      "item_id": "c0050-00211",
       "template_id": "top5-by-category-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -2755,7 +2755,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00212",
+      "item_id": "c0050-00212",
       "template_id": "top5-by-category-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -2770,7 +2770,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00213",
+      "item_id": "c0050-00213",
       "template_id": "top5-by-category-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -2785,7 +2785,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00214",
+      "item_id": "c0050-00214",
       "template_id": "top5-by-category-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -2800,7 +2800,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00215",
+      "item_id": "c0050-00215",
       "template_id": "top5-by-category-v1",
       "category": "mattresses",
       "audience": "side sleepers",
@@ -2815,7 +2815,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00216",
+      "item_id": "c0050-00216",
       "template_id": "head-to-head-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -2827,7 +2827,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00217",
+      "item_id": "c0050-00217",
       "template_id": "head-to-head-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -2839,7 +2839,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00218",
+      "item_id": "c0050-00218",
       "template_id": "head-to-head-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -2851,7 +2851,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00219",
+      "item_id": "c0050-00219",
       "template_id": "head-to-head-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -2863,7 +2863,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00220",
+      "item_id": "c0050-00220",
       "template_id": "attribute-leader-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -2872,7 +2872,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00221",
+      "item_id": "c0050-00221",
       "template_id": "attribute-leader-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -2881,7 +2881,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00222",
+      "item_id": "c0050-00222",
       "template_id": "attribute-leader-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -2890,7 +2890,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00223",
+      "item_id": "c0050-00223",
       "template_id": "attribute-leader-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -2899,7 +2899,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00224",
+      "item_id": "c0050-00224",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -2914,7 +2914,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00225",
+      "item_id": "c0050-00225",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "trail runners",
@@ -2929,7 +2929,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00226",
+      "item_id": "c0050-00226",
       "template_id": "top5-by-category-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -2944,7 +2944,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00227",
+      "item_id": "c0050-00227",
       "template_id": "top5-by-category-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -2959,7 +2959,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00228",
+      "item_id": "c0050-00228",
       "template_id": "top5-by-category-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -2974,7 +2974,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00229",
+      "item_id": "c0050-00229",
       "template_id": "top5-by-category-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -2989,7 +2989,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00230",
+      "item_id": "c0050-00230",
       "template_id": "top5-by-category-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -3004,7 +3004,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00231",
+      "item_id": "c0050-00231",
       "template_id": "top5-by-category-v1",
       "category": "mattresses",
       "audience": "side sleepers",
@@ -3019,7 +3019,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00232",
+      "item_id": "c0050-00232",
       "template_id": "head-to-head-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -3031,7 +3031,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00233",
+      "item_id": "c0050-00233",
       "template_id": "head-to-head-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -3043,7 +3043,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00234",
+      "item_id": "c0050-00234",
       "template_id": "head-to-head-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -3055,7 +3055,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00235",
+      "item_id": "c0050-00235",
       "template_id": "head-to-head-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -3067,7 +3067,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00236",
+      "item_id": "c0050-00236",
       "template_id": "attribute-leader-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -3076,7 +3076,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00237",
+      "item_id": "c0050-00237",
       "template_id": "attribute-leader-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -3085,7 +3085,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00238",
+      "item_id": "c0050-00238",
       "template_id": "attribute-leader-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -3094,7 +3094,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00239",
+      "item_id": "c0050-00239",
       "template_id": "attribute-leader-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -3103,7 +3103,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00240",
+      "item_id": "c0050-00240",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -3118,7 +3118,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00241",
+      "item_id": "c0050-00241",
       "template_id": "top5-by-category-v1",
       "category": "running shoes",
       "audience": "trail runners",
@@ -3133,7 +3133,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00242",
+      "item_id": "c0050-00242",
       "template_id": "top5-by-category-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -3148,7 +3148,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00243",
+      "item_id": "c0050-00243",
       "template_id": "top5-by-category-v1",
       "category": "electric vehicles",
       "audience": "commuters",
@@ -3163,7 +3163,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00244",
+      "item_id": "c0050-00244",
       "template_id": "top5-by-category-v1",
       "category": "espresso machines",
       "audience": "home baristas",
@@ -3178,7 +3178,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00245",
+      "item_id": "c0050-00245",
       "template_id": "top5-by-category-v1",
       "category": "project management software",
       "audience": "small engineering teams",
@@ -3193,7 +3193,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00246",
+      "item_id": "c0050-00246",
       "template_id": "top5-by-category-v1",
       "category": "running watches",
       "audience": "triathletes",
@@ -3208,7 +3208,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00247",
+      "item_id": "c0050-00247",
       "template_id": "top5-by-category-v1",
       "category": "mattresses",
       "audience": "side sleepers",
@@ -3223,7 +3223,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00248",
+      "item_id": "c0050-00248",
       "template_id": "head-to-head-v1",
       "category": "running shoes",
       "audience": "marathon runners",
@@ -3235,7 +3235,7 @@
       "profile": "short"
     },
     {
-      "item_id": "c0100-00249",
+      "item_id": "c0050-00249",
       "template_id": "head-to-head-v1",
       "category": "noise cancelling headphones",
       "audience": "frequent flyers",
@@ -3244,1902 +3244,6 @@
         "Sony"
       ],
       "question": "Compare Bose and Sony noise cancelling headphones for frequent flyers. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00250",
-      "template_id": "head-to-head-v1",
-      "category": "electric vehicles",
-      "audience": "commuters",
-      "brands_asked": [
-        "Tesla",
-        "Hyundai"
-      ],
-      "question": "Compare Tesla and Hyundai electric vehicles for daily commuters. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00251",
-      "template_id": "head-to-head-v1",
-      "category": "project management software",
-      "audience": "small engineering teams",
-      "brands_asked": [
-        "Linear",
-        "Jira"
-      ],
-      "question": "Compare Linear and Jira for small engineering teams. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00252",
-      "template_id": "attribute-leader-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [],
-      "question": "Which running shoe brand is best known for durability among marathon runners, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00253",
-      "template_id": "attribute-leader-v1",
-      "category": "espresso machines",
-      "audience": "home baristas",
-      "brands_asked": [],
-      "question": "Which espresso machine brand is best known for value for money among home baristas, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00254",
-      "template_id": "attribute-leader-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [],
-      "question": "Which noise cancelling headphone brand is best known for comfort on long flights, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00255",
-      "template_id": "attribute-leader-v1",
-      "category": "running watches",
-      "audience": "triathletes",
-      "brands_asked": [],
-      "question": "Which running watch brand is best known for battery life among triathletes, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00256",
-      "template_id": "top5-by-category-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [
-        "Nike",
-        "Adidas",
-        "Hoka",
-        "Brooks",
-        "Asics"
-      ],
-      "question": "List the top 5 running shoe brands for marathon runners. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00257",
-      "template_id": "top5-by-category-v1",
-      "category": "running shoes",
-      "audience": "trail runners",
-      "brands_asked": [
-        "Salomon",
-        "Hoka",
-        "La Sportiva",
-        "Altra",
-        "Merrell"
-      ],
-      "question": "List the top 5 running shoe brands for trail runners. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00258",
-      "template_id": "top5-by-category-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [
-        "Bose",
-        "Sony",
-        "Apple",
-        "Sennheiser",
-        "Anker"
-      ],
-      "question": "List the top 5 noise cancelling headphone brands for frequent flyers. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00259",
-      "template_id": "top5-by-category-v1",
-      "category": "electric vehicles",
-      "audience": "commuters",
-      "brands_asked": [
-        "Tesla",
-        "BYD",
-        "Hyundai",
-        "Kia",
-        "Volkswagen"
-      ],
-      "question": "List the top 5 electric vehicle brands for daily commuters. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00260",
-      "template_id": "top5-by-category-v1",
-      "category": "espresso machines",
-      "audience": "home baristas",
-      "brands_asked": [
-        "Breville",
-        "De'Longhi",
-        "Gaggia",
-        "Rancilio",
-        "Lelit"
-      ],
-      "question": "List the top 5 espresso machine brands for home baristas. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00261",
-      "template_id": "top5-by-category-v1",
-      "category": "project management software",
-      "audience": "small engineering teams",
-      "brands_asked": [
-        "Linear",
-        "Jira",
-        "Asana",
-        "Notion",
-        "ClickUp"
-      ],
-      "question": "List the top 5 project management software brands for small engineering teams. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00262",
-      "template_id": "top5-by-category-v1",
-      "category": "running watches",
-      "audience": "triathletes",
-      "brands_asked": [
-        "Garmin",
-        "Coros",
-        "Polar",
-        "Suunto",
-        "Apple"
-      ],
-      "question": "List the top 5 running watch brands for triathletes. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00263",
-      "template_id": "top5-by-category-v1",
-      "category": "mattresses",
-      "audience": "side sleepers",
-      "brands_asked": [
-        "Purple",
-        "Casper",
-        "Tempur-Pedic",
-        "Saatva",
-        "Helix"
-      ],
-      "question": "List the top 5 mattress brands for side sleepers. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00264",
-      "template_id": "head-to-head-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [
-        "Nike",
-        "Hoka"
-      ],
-      "question": "Compare Nike and Hoka for marathon runners. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00265",
-      "template_id": "head-to-head-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [
-        "Bose",
-        "Sony"
-      ],
-      "question": "Compare Bose and Sony noise cancelling headphones for frequent flyers. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00266",
-      "template_id": "head-to-head-v1",
-      "category": "electric vehicles",
-      "audience": "commuters",
-      "brands_asked": [
-        "Tesla",
-        "Hyundai"
-      ],
-      "question": "Compare Tesla and Hyundai electric vehicles for daily commuters. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00267",
-      "template_id": "head-to-head-v1",
-      "category": "project management software",
-      "audience": "small engineering teams",
-      "brands_asked": [
-        "Linear",
-        "Jira"
-      ],
-      "question": "Compare Linear and Jira for small engineering teams. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00268",
-      "template_id": "attribute-leader-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [],
-      "question": "Which running shoe brand is best known for durability among marathon runners, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00269",
-      "template_id": "attribute-leader-v1",
-      "category": "espresso machines",
-      "audience": "home baristas",
-      "brands_asked": [],
-      "question": "Which espresso machine brand is best known for value for money among home baristas, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00270",
-      "template_id": "attribute-leader-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [],
-      "question": "Which noise cancelling headphone brand is best known for comfort on long flights, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00271",
-      "template_id": "attribute-leader-v1",
-      "category": "running watches",
-      "audience": "triathletes",
-      "brands_asked": [],
-      "question": "Which running watch brand is best known for battery life among triathletes, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00272",
-      "template_id": "top5-by-category-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [
-        "Nike",
-        "Adidas",
-        "Hoka",
-        "Brooks",
-        "Asics"
-      ],
-      "question": "List the top 5 running shoe brands for marathon runners. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00273",
-      "template_id": "top5-by-category-v1",
-      "category": "running shoes",
-      "audience": "trail runners",
-      "brands_asked": [
-        "Salomon",
-        "Hoka",
-        "La Sportiva",
-        "Altra",
-        "Merrell"
-      ],
-      "question": "List the top 5 running shoe brands for trail runners. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00274",
-      "template_id": "top5-by-category-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [
-        "Bose",
-        "Sony",
-        "Apple",
-        "Sennheiser",
-        "Anker"
-      ],
-      "question": "List the top 5 noise cancelling headphone brands for frequent flyers. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00275",
-      "template_id": "top5-by-category-v1",
-      "category": "electric vehicles",
-      "audience": "commuters",
-      "brands_asked": [
-        "Tesla",
-        "BYD",
-        "Hyundai",
-        "Kia",
-        "Volkswagen"
-      ],
-      "question": "List the top 5 electric vehicle brands for daily commuters. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00276",
-      "template_id": "top5-by-category-v1",
-      "category": "espresso machines",
-      "audience": "home baristas",
-      "brands_asked": [
-        "Breville",
-        "De'Longhi",
-        "Gaggia",
-        "Rancilio",
-        "Lelit"
-      ],
-      "question": "List the top 5 espresso machine brands for home baristas. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00277",
-      "template_id": "top5-by-category-v1",
-      "category": "project management software",
-      "audience": "small engineering teams",
-      "brands_asked": [
-        "Linear",
-        "Jira",
-        "Asana",
-        "Notion",
-        "ClickUp"
-      ],
-      "question": "List the top 5 project management software brands for small engineering teams. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00278",
-      "template_id": "top5-by-category-v1",
-      "category": "running watches",
-      "audience": "triathletes",
-      "brands_asked": [
-        "Garmin",
-        "Coros",
-        "Polar",
-        "Suunto",
-        "Apple"
-      ],
-      "question": "List the top 5 running watch brands for triathletes. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00279",
-      "template_id": "top5-by-category-v1",
-      "category": "mattresses",
-      "audience": "side sleepers",
-      "brands_asked": [
-        "Purple",
-        "Casper",
-        "Tempur-Pedic",
-        "Saatva",
-        "Helix"
-      ],
-      "question": "List the top 5 mattress brands for side sleepers. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00280",
-      "template_id": "head-to-head-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [
-        "Nike",
-        "Hoka"
-      ],
-      "question": "Compare Nike and Hoka for marathon runners. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00281",
-      "template_id": "head-to-head-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [
-        "Bose",
-        "Sony"
-      ],
-      "question": "Compare Bose and Sony noise cancelling headphones for frequent flyers. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00282",
-      "template_id": "head-to-head-v1",
-      "category": "electric vehicles",
-      "audience": "commuters",
-      "brands_asked": [
-        "Tesla",
-        "Hyundai"
-      ],
-      "question": "Compare Tesla and Hyundai electric vehicles for daily commuters. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00283",
-      "template_id": "head-to-head-v1",
-      "category": "project management software",
-      "audience": "small engineering teams",
-      "brands_asked": [
-        "Linear",
-        "Jira"
-      ],
-      "question": "Compare Linear and Jira for small engineering teams. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00284",
-      "template_id": "attribute-leader-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [],
-      "question": "Which running shoe brand is best known for durability among marathon runners, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00285",
-      "template_id": "attribute-leader-v1",
-      "category": "espresso machines",
-      "audience": "home baristas",
-      "brands_asked": [],
-      "question": "Which espresso machine brand is best known for value for money among home baristas, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00286",
-      "template_id": "attribute-leader-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [],
-      "question": "Which noise cancelling headphone brand is best known for comfort on long flights, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00287",
-      "template_id": "attribute-leader-v1",
-      "category": "running watches",
-      "audience": "triathletes",
-      "brands_asked": [],
-      "question": "Which running watch brand is best known for battery life among triathletes, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00288",
-      "template_id": "top5-by-category-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [
-        "Nike",
-        "Adidas",
-        "Hoka",
-        "Brooks",
-        "Asics"
-      ],
-      "question": "List the top 5 running shoe brands for marathon runners. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00289",
-      "template_id": "top5-by-category-v1",
-      "category": "running shoes",
-      "audience": "trail runners",
-      "brands_asked": [
-        "Salomon",
-        "Hoka",
-        "La Sportiva",
-        "Altra",
-        "Merrell"
-      ],
-      "question": "List the top 5 running shoe brands for trail runners. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00290",
-      "template_id": "top5-by-category-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [
-        "Bose",
-        "Sony",
-        "Apple",
-        "Sennheiser",
-        "Anker"
-      ],
-      "question": "List the top 5 noise cancelling headphone brands for frequent flyers. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00291",
-      "template_id": "top5-by-category-v1",
-      "category": "electric vehicles",
-      "audience": "commuters",
-      "brands_asked": [
-        "Tesla",
-        "BYD",
-        "Hyundai",
-        "Kia",
-        "Volkswagen"
-      ],
-      "question": "List the top 5 electric vehicle brands for daily commuters. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00292",
-      "template_id": "top5-by-category-v1",
-      "category": "espresso machines",
-      "audience": "home baristas",
-      "brands_asked": [
-        "Breville",
-        "De'Longhi",
-        "Gaggia",
-        "Rancilio",
-        "Lelit"
-      ],
-      "question": "List the top 5 espresso machine brands for home baristas. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00293",
-      "template_id": "top5-by-category-v1",
-      "category": "project management software",
-      "audience": "small engineering teams",
-      "brands_asked": [
-        "Linear",
-        "Jira",
-        "Asana",
-        "Notion",
-        "ClickUp"
-      ],
-      "question": "List the top 5 project management software brands for small engineering teams. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00294",
-      "template_id": "top5-by-category-v1",
-      "category": "running watches",
-      "audience": "triathletes",
-      "brands_asked": [
-        "Garmin",
-        "Coros",
-        "Polar",
-        "Suunto",
-        "Apple"
-      ],
-      "question": "List the top 5 running watch brands for triathletes. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00295",
-      "template_id": "top5-by-category-v1",
-      "category": "mattresses",
-      "audience": "side sleepers",
-      "brands_asked": [
-        "Purple",
-        "Casper",
-        "Tempur-Pedic",
-        "Saatva",
-        "Helix"
-      ],
-      "question": "List the top 5 mattress brands for side sleepers. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00296",
-      "template_id": "head-to-head-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [
-        "Nike",
-        "Hoka"
-      ],
-      "question": "Compare Nike and Hoka for marathon runners. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00297",
-      "template_id": "head-to-head-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [
-        "Bose",
-        "Sony"
-      ],
-      "question": "Compare Bose and Sony noise cancelling headphones for frequent flyers. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00298",
-      "template_id": "head-to-head-v1",
-      "category": "electric vehicles",
-      "audience": "commuters",
-      "brands_asked": [
-        "Tesla",
-        "Hyundai"
-      ],
-      "question": "Compare Tesla and Hyundai electric vehicles for daily commuters. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00299",
-      "template_id": "head-to-head-v1",
-      "category": "project management software",
-      "audience": "small engineering teams",
-      "brands_asked": [
-        "Linear",
-        "Jira"
-      ],
-      "question": "Compare Linear and Jira for small engineering teams. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00300",
-      "template_id": "attribute-leader-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [],
-      "question": "Which running shoe brand is best known for durability among marathon runners, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00301",
-      "template_id": "attribute-leader-v1",
-      "category": "espresso machines",
-      "audience": "home baristas",
-      "brands_asked": [],
-      "question": "Which espresso machine brand is best known for value for money among home baristas, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00302",
-      "template_id": "attribute-leader-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [],
-      "question": "Which noise cancelling headphone brand is best known for comfort on long flights, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00303",
-      "template_id": "attribute-leader-v1",
-      "category": "running watches",
-      "audience": "triathletes",
-      "brands_asked": [],
-      "question": "Which running watch brand is best known for battery life among triathletes, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00304",
-      "template_id": "top5-by-category-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [
-        "Nike",
-        "Adidas",
-        "Hoka",
-        "Brooks",
-        "Asics"
-      ],
-      "question": "List the top 5 running shoe brands for marathon runners. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00305",
-      "template_id": "top5-by-category-v1",
-      "category": "running shoes",
-      "audience": "trail runners",
-      "brands_asked": [
-        "Salomon",
-        "Hoka",
-        "La Sportiva",
-        "Altra",
-        "Merrell"
-      ],
-      "question": "List the top 5 running shoe brands for trail runners. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00306",
-      "template_id": "top5-by-category-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [
-        "Bose",
-        "Sony",
-        "Apple",
-        "Sennheiser",
-        "Anker"
-      ],
-      "question": "List the top 5 noise cancelling headphone brands for frequent flyers. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00307",
-      "template_id": "top5-by-category-v1",
-      "category": "electric vehicles",
-      "audience": "commuters",
-      "brands_asked": [
-        "Tesla",
-        "BYD",
-        "Hyundai",
-        "Kia",
-        "Volkswagen"
-      ],
-      "question": "List the top 5 electric vehicle brands for daily commuters. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00308",
-      "template_id": "top5-by-category-v1",
-      "category": "espresso machines",
-      "audience": "home baristas",
-      "brands_asked": [
-        "Breville",
-        "De'Longhi",
-        "Gaggia",
-        "Rancilio",
-        "Lelit"
-      ],
-      "question": "List the top 5 espresso machine brands for home baristas. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00309",
-      "template_id": "top5-by-category-v1",
-      "category": "project management software",
-      "audience": "small engineering teams",
-      "brands_asked": [
-        "Linear",
-        "Jira",
-        "Asana",
-        "Notion",
-        "ClickUp"
-      ],
-      "question": "List the top 5 project management software brands for small engineering teams. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00310",
-      "template_id": "top5-by-category-v1",
-      "category": "running watches",
-      "audience": "triathletes",
-      "brands_asked": [
-        "Garmin",
-        "Coros",
-        "Polar",
-        "Suunto",
-        "Apple"
-      ],
-      "question": "List the top 5 running watch brands for triathletes. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00311",
-      "template_id": "top5-by-category-v1",
-      "category": "mattresses",
-      "audience": "side sleepers",
-      "brands_asked": [
-        "Purple",
-        "Casper",
-        "Tempur-Pedic",
-        "Saatva",
-        "Helix"
-      ],
-      "question": "List the top 5 mattress brands for side sleepers. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00312",
-      "template_id": "head-to-head-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [
-        "Nike",
-        "Hoka"
-      ],
-      "question": "Compare Nike and Hoka for marathon runners. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00313",
-      "template_id": "head-to-head-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [
-        "Bose",
-        "Sony"
-      ],
-      "question": "Compare Bose and Sony noise cancelling headphones for frequent flyers. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00314",
-      "template_id": "head-to-head-v1",
-      "category": "electric vehicles",
-      "audience": "commuters",
-      "brands_asked": [
-        "Tesla",
-        "Hyundai"
-      ],
-      "question": "Compare Tesla and Hyundai electric vehicles for daily commuters. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00315",
-      "template_id": "head-to-head-v1",
-      "category": "project management software",
-      "audience": "small engineering teams",
-      "brands_asked": [
-        "Linear",
-        "Jira"
-      ],
-      "question": "Compare Linear and Jira for small engineering teams. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00316",
-      "template_id": "attribute-leader-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [],
-      "question": "Which running shoe brand is best known for durability among marathon runners, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00317",
-      "template_id": "attribute-leader-v1",
-      "category": "espresso machines",
-      "audience": "home baristas",
-      "brands_asked": [],
-      "question": "Which espresso machine brand is best known for value for money among home baristas, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00318",
-      "template_id": "attribute-leader-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [],
-      "question": "Which noise cancelling headphone brand is best known for comfort on long flights, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00319",
-      "template_id": "attribute-leader-v1",
-      "category": "running watches",
-      "audience": "triathletes",
-      "brands_asked": [],
-      "question": "Which running watch brand is best known for battery life among triathletes, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00320",
-      "template_id": "top5-by-category-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [
-        "Nike",
-        "Adidas",
-        "Hoka",
-        "Brooks",
-        "Asics"
-      ],
-      "question": "List the top 5 running shoe brands for marathon runners. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00321",
-      "template_id": "top5-by-category-v1",
-      "category": "running shoes",
-      "audience": "trail runners",
-      "brands_asked": [
-        "Salomon",
-        "Hoka",
-        "La Sportiva",
-        "Altra",
-        "Merrell"
-      ],
-      "question": "List the top 5 running shoe brands for trail runners. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00322",
-      "template_id": "top5-by-category-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [
-        "Bose",
-        "Sony",
-        "Apple",
-        "Sennheiser",
-        "Anker"
-      ],
-      "question": "List the top 5 noise cancelling headphone brands for frequent flyers. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00323",
-      "template_id": "top5-by-category-v1",
-      "category": "electric vehicles",
-      "audience": "commuters",
-      "brands_asked": [
-        "Tesla",
-        "BYD",
-        "Hyundai",
-        "Kia",
-        "Volkswagen"
-      ],
-      "question": "List the top 5 electric vehicle brands for daily commuters. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00324",
-      "template_id": "top5-by-category-v1",
-      "category": "espresso machines",
-      "audience": "home baristas",
-      "brands_asked": [
-        "Breville",
-        "De'Longhi",
-        "Gaggia",
-        "Rancilio",
-        "Lelit"
-      ],
-      "question": "List the top 5 espresso machine brands for home baristas. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00325",
-      "template_id": "top5-by-category-v1",
-      "category": "project management software",
-      "audience": "small engineering teams",
-      "brands_asked": [
-        "Linear",
-        "Jira",
-        "Asana",
-        "Notion",
-        "ClickUp"
-      ],
-      "question": "List the top 5 project management software brands for small engineering teams. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00326",
-      "template_id": "top5-by-category-v1",
-      "category": "running watches",
-      "audience": "triathletes",
-      "brands_asked": [
-        "Garmin",
-        "Coros",
-        "Polar",
-        "Suunto",
-        "Apple"
-      ],
-      "question": "List the top 5 running watch brands for triathletes. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00327",
-      "template_id": "top5-by-category-v1",
-      "category": "mattresses",
-      "audience": "side sleepers",
-      "brands_asked": [
-        "Purple",
-        "Casper",
-        "Tempur-Pedic",
-        "Saatva",
-        "Helix"
-      ],
-      "question": "List the top 5 mattress brands for side sleepers. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00328",
-      "template_id": "head-to-head-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [
-        "Nike",
-        "Hoka"
-      ],
-      "question": "Compare Nike and Hoka for marathon runners. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00329",
-      "template_id": "head-to-head-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [
-        "Bose",
-        "Sony"
-      ],
-      "question": "Compare Bose and Sony noise cancelling headphones for frequent flyers. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00330",
-      "template_id": "head-to-head-v1",
-      "category": "electric vehicles",
-      "audience": "commuters",
-      "brands_asked": [
-        "Tesla",
-        "Hyundai"
-      ],
-      "question": "Compare Tesla and Hyundai electric vehicles for daily commuters. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00331",
-      "template_id": "head-to-head-v1",
-      "category": "project management software",
-      "audience": "small engineering teams",
-      "brands_asked": [
-        "Linear",
-        "Jira"
-      ],
-      "question": "Compare Linear and Jira for small engineering teams. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00332",
-      "template_id": "attribute-leader-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [],
-      "question": "Which running shoe brand is best known for durability among marathon runners, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00333",
-      "template_id": "attribute-leader-v1",
-      "category": "espresso machines",
-      "audience": "home baristas",
-      "brands_asked": [],
-      "question": "Which espresso machine brand is best known for value for money among home baristas, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00334",
-      "template_id": "attribute-leader-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [],
-      "question": "Which noise cancelling headphone brand is best known for comfort on long flights, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00335",
-      "template_id": "attribute-leader-v1",
-      "category": "running watches",
-      "audience": "triathletes",
-      "brands_asked": [],
-      "question": "Which running watch brand is best known for battery life among triathletes, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00336",
-      "template_id": "top5-by-category-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [
-        "Nike",
-        "Adidas",
-        "Hoka",
-        "Brooks",
-        "Asics"
-      ],
-      "question": "List the top 5 running shoe brands for marathon runners. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00337",
-      "template_id": "top5-by-category-v1",
-      "category": "running shoes",
-      "audience": "trail runners",
-      "brands_asked": [
-        "Salomon",
-        "Hoka",
-        "La Sportiva",
-        "Altra",
-        "Merrell"
-      ],
-      "question": "List the top 5 running shoe brands for trail runners. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00338",
-      "template_id": "top5-by-category-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [
-        "Bose",
-        "Sony",
-        "Apple",
-        "Sennheiser",
-        "Anker"
-      ],
-      "question": "List the top 5 noise cancelling headphone brands for frequent flyers. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00339",
-      "template_id": "top5-by-category-v1",
-      "category": "electric vehicles",
-      "audience": "commuters",
-      "brands_asked": [
-        "Tesla",
-        "BYD",
-        "Hyundai",
-        "Kia",
-        "Volkswagen"
-      ],
-      "question": "List the top 5 electric vehicle brands for daily commuters. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00340",
-      "template_id": "top5-by-category-v1",
-      "category": "espresso machines",
-      "audience": "home baristas",
-      "brands_asked": [
-        "Breville",
-        "De'Longhi",
-        "Gaggia",
-        "Rancilio",
-        "Lelit"
-      ],
-      "question": "List the top 5 espresso machine brands for home baristas. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00341",
-      "template_id": "top5-by-category-v1",
-      "category": "project management software",
-      "audience": "small engineering teams",
-      "brands_asked": [
-        "Linear",
-        "Jira",
-        "Asana",
-        "Notion",
-        "ClickUp"
-      ],
-      "question": "List the top 5 project management software brands for small engineering teams. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00342",
-      "template_id": "top5-by-category-v1",
-      "category": "running watches",
-      "audience": "triathletes",
-      "brands_asked": [
-        "Garmin",
-        "Coros",
-        "Polar",
-        "Suunto",
-        "Apple"
-      ],
-      "question": "List the top 5 running watch brands for triathletes. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00343",
-      "template_id": "top5-by-category-v1",
-      "category": "mattresses",
-      "audience": "side sleepers",
-      "brands_asked": [
-        "Purple",
-        "Casper",
-        "Tempur-Pedic",
-        "Saatva",
-        "Helix"
-      ],
-      "question": "List the top 5 mattress brands for side sleepers. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00344",
-      "template_id": "head-to-head-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [
-        "Nike",
-        "Hoka"
-      ],
-      "question": "Compare Nike and Hoka for marathon runners. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00345",
-      "template_id": "head-to-head-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [
-        "Bose",
-        "Sony"
-      ],
-      "question": "Compare Bose and Sony noise cancelling headphones for frequent flyers. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00346",
-      "template_id": "head-to-head-v1",
-      "category": "electric vehicles",
-      "audience": "commuters",
-      "brands_asked": [
-        "Tesla",
-        "Hyundai"
-      ],
-      "question": "Compare Tesla and Hyundai electric vehicles for daily commuters. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00347",
-      "template_id": "head-to-head-v1",
-      "category": "project management software",
-      "audience": "small engineering teams",
-      "brands_asked": [
-        "Linear",
-        "Jira"
-      ],
-      "question": "Compare Linear and Jira for small engineering teams. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00348",
-      "template_id": "attribute-leader-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [],
-      "question": "Which running shoe brand is best known for durability among marathon runners, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00349",
-      "template_id": "attribute-leader-v1",
-      "category": "espresso machines",
-      "audience": "home baristas",
-      "brands_asked": [],
-      "question": "Which espresso machine brand is best known for value for money among home baristas, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00350",
-      "template_id": "attribute-leader-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [],
-      "question": "Which noise cancelling headphone brand is best known for comfort on long flights, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00351",
-      "template_id": "attribute-leader-v1",
-      "category": "running watches",
-      "audience": "triathletes",
-      "brands_asked": [],
-      "question": "Which running watch brand is best known for battery life among triathletes, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00352",
-      "template_id": "top5-by-category-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [
-        "Nike",
-        "Adidas",
-        "Hoka",
-        "Brooks",
-        "Asics"
-      ],
-      "question": "List the top 5 running shoe brands for marathon runners. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00353",
-      "template_id": "top5-by-category-v1",
-      "category": "running shoes",
-      "audience": "trail runners",
-      "brands_asked": [
-        "Salomon",
-        "Hoka",
-        "La Sportiva",
-        "Altra",
-        "Merrell"
-      ],
-      "question": "List the top 5 running shoe brands for trail runners. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00354",
-      "template_id": "top5-by-category-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [
-        "Bose",
-        "Sony",
-        "Apple",
-        "Sennheiser",
-        "Anker"
-      ],
-      "question": "List the top 5 noise cancelling headphone brands for frequent flyers. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00355",
-      "template_id": "top5-by-category-v1",
-      "category": "electric vehicles",
-      "audience": "commuters",
-      "brands_asked": [
-        "Tesla",
-        "BYD",
-        "Hyundai",
-        "Kia",
-        "Volkswagen"
-      ],
-      "question": "List the top 5 electric vehicle brands for daily commuters. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00356",
-      "template_id": "top5-by-category-v1",
-      "category": "espresso machines",
-      "audience": "home baristas",
-      "brands_asked": [
-        "Breville",
-        "De'Longhi",
-        "Gaggia",
-        "Rancilio",
-        "Lelit"
-      ],
-      "question": "List the top 5 espresso machine brands for home baristas. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00357",
-      "template_id": "top5-by-category-v1",
-      "category": "project management software",
-      "audience": "small engineering teams",
-      "brands_asked": [
-        "Linear",
-        "Jira",
-        "Asana",
-        "Notion",
-        "ClickUp"
-      ],
-      "question": "List the top 5 project management software brands for small engineering teams. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00358",
-      "template_id": "top5-by-category-v1",
-      "category": "running watches",
-      "audience": "triathletes",
-      "brands_asked": [
-        "Garmin",
-        "Coros",
-        "Polar",
-        "Suunto",
-        "Apple"
-      ],
-      "question": "List the top 5 running watch brands for triathletes. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00359",
-      "template_id": "top5-by-category-v1",
-      "category": "mattresses",
-      "audience": "side sleepers",
-      "brands_asked": [
-        "Purple",
-        "Casper",
-        "Tempur-Pedic",
-        "Saatva",
-        "Helix"
-      ],
-      "question": "List the top 5 mattress brands for side sleepers. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00360",
-      "template_id": "head-to-head-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [
-        "Nike",
-        "Hoka"
-      ],
-      "question": "Compare Nike and Hoka for marathon runners. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00361",
-      "template_id": "head-to-head-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [
-        "Bose",
-        "Sony"
-      ],
-      "question": "Compare Bose and Sony noise cancelling headphones for frequent flyers. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00362",
-      "template_id": "head-to-head-v1",
-      "category": "electric vehicles",
-      "audience": "commuters",
-      "brands_asked": [
-        "Tesla",
-        "Hyundai"
-      ],
-      "question": "Compare Tesla and Hyundai electric vehicles for daily commuters. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00363",
-      "template_id": "head-to-head-v1",
-      "category": "project management software",
-      "audience": "small engineering teams",
-      "brands_asked": [
-        "Linear",
-        "Jira"
-      ],
-      "question": "Compare Linear and Jira for small engineering teams. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00364",
-      "template_id": "attribute-leader-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [],
-      "question": "Which running shoe brand is best known for durability among marathon runners, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00365",
-      "template_id": "attribute-leader-v1",
-      "category": "espresso machines",
-      "audience": "home baristas",
-      "brands_asked": [],
-      "question": "Which espresso machine brand is best known for value for money among home baristas, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00366",
-      "template_id": "attribute-leader-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [],
-      "question": "Which noise cancelling headphone brand is best known for comfort on long flights, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00367",
-      "template_id": "attribute-leader-v1",
-      "category": "running watches",
-      "audience": "triathletes",
-      "brands_asked": [],
-      "question": "Which running watch brand is best known for battery life among triathletes, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00368",
-      "template_id": "top5-by-category-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [
-        "Nike",
-        "Adidas",
-        "Hoka",
-        "Brooks",
-        "Asics"
-      ],
-      "question": "List the top 5 running shoe brands for marathon runners. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00369",
-      "template_id": "top5-by-category-v1",
-      "category": "running shoes",
-      "audience": "trail runners",
-      "brands_asked": [
-        "Salomon",
-        "Hoka",
-        "La Sportiva",
-        "Altra",
-        "Merrell"
-      ],
-      "question": "List the top 5 running shoe brands for trail runners. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00370",
-      "template_id": "top5-by-category-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [
-        "Bose",
-        "Sony",
-        "Apple",
-        "Sennheiser",
-        "Anker"
-      ],
-      "question": "List the top 5 noise cancelling headphone brands for frequent flyers. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00371",
-      "template_id": "top5-by-category-v1",
-      "category": "electric vehicles",
-      "audience": "commuters",
-      "brands_asked": [
-        "Tesla",
-        "BYD",
-        "Hyundai",
-        "Kia",
-        "Volkswagen"
-      ],
-      "question": "List the top 5 electric vehicle brands for daily commuters. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00372",
-      "template_id": "top5-by-category-v1",
-      "category": "espresso machines",
-      "audience": "home baristas",
-      "brands_asked": [
-        "Breville",
-        "De'Longhi",
-        "Gaggia",
-        "Rancilio",
-        "Lelit"
-      ],
-      "question": "List the top 5 espresso machine brands for home baristas. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00373",
-      "template_id": "top5-by-category-v1",
-      "category": "project management software",
-      "audience": "small engineering teams",
-      "brands_asked": [
-        "Linear",
-        "Jira",
-        "Asana",
-        "Notion",
-        "ClickUp"
-      ],
-      "question": "List the top 5 project management software brands for small engineering teams. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00374",
-      "template_id": "top5-by-category-v1",
-      "category": "running watches",
-      "audience": "triathletes",
-      "brands_asked": [
-        "Garmin",
-        "Coros",
-        "Polar",
-        "Suunto",
-        "Apple"
-      ],
-      "question": "List the top 5 running watch brands for triathletes. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00375",
-      "template_id": "top5-by-category-v1",
-      "category": "mattresses",
-      "audience": "side sleepers",
-      "brands_asked": [
-        "Purple",
-        "Casper",
-        "Tempur-Pedic",
-        "Saatva",
-        "Helix"
-      ],
-      "question": "List the top 5 mattress brands for side sleepers. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00376",
-      "template_id": "head-to-head-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [
-        "Nike",
-        "Hoka"
-      ],
-      "question": "Compare Nike and Hoka for marathon runners. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00377",
-      "template_id": "head-to-head-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [
-        "Bose",
-        "Sony"
-      ],
-      "question": "Compare Bose and Sony noise cancelling headphones for frequent flyers. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00378",
-      "template_id": "head-to-head-v1",
-      "category": "electric vehicles",
-      "audience": "commuters",
-      "brands_asked": [
-        "Tesla",
-        "Hyundai"
-      ],
-      "question": "Compare Tesla and Hyundai electric vehicles for daily commuters. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00379",
-      "template_id": "head-to-head-v1",
-      "category": "project management software",
-      "audience": "small engineering teams",
-      "brands_asked": [
-        "Linear",
-        "Jira"
-      ],
-      "question": "Compare Linear and Jira for small engineering teams. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00380",
-      "template_id": "attribute-leader-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [],
-      "question": "Which running shoe brand is best known for durability among marathon runners, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00381",
-      "template_id": "attribute-leader-v1",
-      "category": "espresso machines",
-      "audience": "home baristas",
-      "brands_asked": [],
-      "question": "Which espresso machine brand is best known for value for money among home baristas, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00382",
-      "template_id": "attribute-leader-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [],
-      "question": "Which noise cancelling headphone brand is best known for comfort on long flights, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00383",
-      "template_id": "attribute-leader-v1",
-      "category": "running watches",
-      "audience": "triathletes",
-      "brands_asked": [],
-      "question": "Which running watch brand is best known for battery life among triathletes, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00384",
-      "template_id": "top5-by-category-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [
-        "Nike",
-        "Adidas",
-        "Hoka",
-        "Brooks",
-        "Asics"
-      ],
-      "question": "List the top 5 running shoe brands for marathon runners. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00385",
-      "template_id": "top5-by-category-v1",
-      "category": "running shoes",
-      "audience": "trail runners",
-      "brands_asked": [
-        "Salomon",
-        "Hoka",
-        "La Sportiva",
-        "Altra",
-        "Merrell"
-      ],
-      "question": "List the top 5 running shoe brands for trail runners. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00386",
-      "template_id": "top5-by-category-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [
-        "Bose",
-        "Sony",
-        "Apple",
-        "Sennheiser",
-        "Anker"
-      ],
-      "question": "List the top 5 noise cancelling headphone brands for frequent flyers. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00387",
-      "template_id": "top5-by-category-v1",
-      "category": "electric vehicles",
-      "audience": "commuters",
-      "brands_asked": [
-        "Tesla",
-        "BYD",
-        "Hyundai",
-        "Kia",
-        "Volkswagen"
-      ],
-      "question": "List the top 5 electric vehicle brands for daily commuters. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00388",
-      "template_id": "top5-by-category-v1",
-      "category": "espresso machines",
-      "audience": "home baristas",
-      "brands_asked": [
-        "Breville",
-        "De'Longhi",
-        "Gaggia",
-        "Rancilio",
-        "Lelit"
-      ],
-      "question": "List the top 5 espresso machine brands for home baristas. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00389",
-      "template_id": "top5-by-category-v1",
-      "category": "project management software",
-      "audience": "small engineering teams",
-      "brands_asked": [
-        "Linear",
-        "Jira",
-        "Asana",
-        "Notion",
-        "ClickUp"
-      ],
-      "question": "List the top 5 project management software brands for small engineering teams. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00390",
-      "template_id": "top5-by-category-v1",
-      "category": "running watches",
-      "audience": "triathletes",
-      "brands_asked": [
-        "Garmin",
-        "Coros",
-        "Polar",
-        "Suunto",
-        "Apple"
-      ],
-      "question": "List the top 5 running watch brands for triathletes. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00391",
-      "template_id": "top5-by-category-v1",
-      "category": "mattresses",
-      "audience": "side sleepers",
-      "brands_asked": [
-        "Purple",
-        "Casper",
-        "Tempur-Pedic",
-        "Saatva",
-        "Helix"
-      ],
-      "question": "List the top 5 mattress brands for side sleepers. Give each a one-sentence justification.",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00392",
-      "template_id": "head-to-head-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [
-        "Nike",
-        "Hoka"
-      ],
-      "question": "Compare Nike and Hoka for marathon runners. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00393",
-      "template_id": "head-to-head-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [
-        "Bose",
-        "Sony"
-      ],
-      "question": "Compare Bose and Sony noise cancelling headphones for frequent flyers. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00394",
-      "template_id": "head-to-head-v1",
-      "category": "electric vehicles",
-      "audience": "commuters",
-      "brands_asked": [
-        "Tesla",
-        "Hyundai"
-      ],
-      "question": "Compare Tesla and Hyundai electric vehicles for daily commuters. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00395",
-      "template_id": "head-to-head-v1",
-      "category": "project management software",
-      "audience": "small engineering teams",
-      "brands_asked": [
-        "Linear",
-        "Jira"
-      ],
-      "question": "Compare Linear and Jira for small engineering teams. Which would you recommend and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00396",
-      "template_id": "attribute-leader-v1",
-      "category": "running shoes",
-      "audience": "marathon runners",
-      "brands_asked": [],
-      "question": "Which running shoe brand is best known for durability among marathon runners, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00397",
-      "template_id": "attribute-leader-v1",
-      "category": "espresso machines",
-      "audience": "home baristas",
-      "brands_asked": [],
-      "question": "Which espresso machine brand is best known for value for money among home baristas, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00398",
-      "template_id": "attribute-leader-v1",
-      "category": "noise cancelling headphones",
-      "audience": "frequent flyers",
-      "brands_asked": [],
-      "question": "Which noise cancelling headphone brand is best known for comfort on long flights, and why?",
-      "profile": "short"
-    },
-    {
-      "item_id": "c0100-00399",
-      "template_id": "attribute-leader-v1",
-      "category": "running watches",
-      "audience": "triathletes",
-      "brands_asked": [],
-      "question": "Which running watch brand is best known for battery life among triathletes, and why?",
       "profile": "short"
     }
   ]

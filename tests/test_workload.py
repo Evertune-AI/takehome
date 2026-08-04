@@ -192,3 +192,55 @@ class TestPersistenceFromWorkload:
             path, env={}, overrides={"ledger": {"observations": True, "responses": False}}
         )
         assert workload.config.ledger.responses is False
+
+
+class TestGrouping:
+    """results/ mirrors workloads/, so variants of one sweep cannot collide.
+
+    Without this, `basic_no_persistence/sweep_c0250` and
+    `basic_with_persistence/sweep_c0250` would both resolve to
+    `results/sweep_c0250` and silently resume into each other's records --
+    which would look like a very fast second run rather than a bug.
+    """
+
+    def test_a_workload_at_the_root_has_no_group(self):
+        assert Workload.load("workloads/geo_sample.json", env={}).group == ""
+
+    def test_a_subfolder_becomes_the_group(self):
+        w = Workload.load("workloads/basic_no_persistence/sweep_c0250.json", env={})
+        assert w.group == "basic_no_persistence"
+
+    def test_results_mirror_the_group(self):
+        w = Workload.load("workloads/basic_no_persistence/sweep_c0250.json", env={})
+        assert w.results_dir().as_posix() == "results/basic_no_persistence/sweep_c0250"
+
+    def test_variants_of_one_level_do_not_collide(self):
+        a = Workload.load("workloads/basic_no_persistence/sweep_c0250.json", env={})
+        b = Workload.load("workloads/basic_with_persistence/sweep_c0250.json", env={})
+        assert a.name == b.name          # same experiment
+        assert a.results_dir() != b.results_dir()   # different destinations
+
+    def test_the_two_variants_differ_only_in_persistence(self):
+        a = Workload.load("workloads/basic_no_persistence/sweep_c0250.json", env={})
+        b = Workload.load("workloads/basic_with_persistence/sweep_c0250.json", env={})
+        assert a.config.ledger.responses is False
+        assert b.config.ledger.responses is True
+        # Everything that could affect throughput is identical.
+        assert a.config.workers == b.config.workers
+        assert a.config.regulator == b.config.regulator
+        assert a.config.provider == b.config.provider
+        assert a.config.retry == b.config.retry
+        assert [i.question for i in a.items] == [i.question for i in b.items]
+
+    def test_run_override_keeps_the_group(self, tmp_path):
+        # --run must not drop an experiment into another group's folder.
+        w = Workload.load("workloads/basic_no_persistence/sweep_c0250.json", env={})
+        assert w.results_dir("retry_2").as_posix() == (
+            "results/basic_no_persistence/retry_2"
+        )
+
+    def test_a_workload_outside_workloads_has_no_group(self, tmp_path):
+        path = write(tmp_path, MINIMAL, name="loose.json")
+        w = Workload.load(path, env={})
+        assert w.group == ""
+        assert w.results_dir().as_posix() == "results/loose"

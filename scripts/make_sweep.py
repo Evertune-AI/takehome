@@ -27,6 +27,16 @@ output tokens against ~867 with reasoning on -- which is the point: it puts
 *concurrency* under test rather than token throughput. These runs therefore do
 not describe production latency or cost, and are not meant to.
 
+Two variants are written, identical but for what reaches disk:
+
+``basic_no_persistence``   performance records only, answer text discarded
+``basic_with_persistence`` both streams
+
+Answer text is 51-54% of bytes written, so the pair isolates that cost. The
+prior experiment said writing is 0.0% of request-seconds at these latencies,
+which makes this a check on that claim under real concurrency rather than a
+hypothesis.
+
     python scripts/make_sweep.py            # write the files
     python scripts/make_sweep.py --plan     # just show what they would be
 """
@@ -40,6 +50,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CORPUS = ROOT / "workloads" / "geo_sample.json"
 OUT_DIR = ROOT / "workloads"
+
+#: group -> whether the response stream is written. Everything else about the
+#: two variants is identical, so a difference between them is attributable.
+VARIANTS: dict[str, bool] = {
+    "basic_no_persistence": False,
+    "basic_with_persistence": True,
+}
 
 #: (concurrency, request count). Counts are roughly 3-5x concurrency with a
 #: floor, so each level reaches steady state without paying for more of it
@@ -79,7 +96,8 @@ def load_corpus() -> tuple[list[dict], dict]:
     return doc["requests"], doc.get("defaults", {})
 
 
-def build(concurrency: int, count: int, corpus: list[dict], defaults: dict) -> dict:
+def build(concurrency: int, count: int, corpus: list[dict], defaults: dict,
+          *, group: str, responses: bool) -> dict:
     requests = []
     for index in range(count):
         source = dict(corpus[index % len(corpus)])
@@ -92,9 +110,11 @@ def build(concurrency: int, count: int, corpus: list[dict], defaults: dict) -> d
     return {
         "name": f"sweep_c{concurrency:04d}",
         "description": (
-            f"Concurrency sweep, level {concurrency}. Real GEO prompts replayed, "
-            f"reasoning disabled for short cheap requests, harness limits removed "
-            f"and retries off so any ceiling reached is a real one."
+            f"Concurrency sweep, level {concurrency}, "
+            f"{'writing both streams' if responses else 'performance records only'}. "
+            f"Real GEO prompts replayed, reasoning disabled for short cheap "
+            f"requests, harness limits removed and retries off so any ceiling "
+            f"reached is a real one."
         ),
         "config": {
             "workers": concurrency,
@@ -123,10 +143,9 @@ def build(concurrency: int, count: int, corpus: list[dict], defaults: dict) -> d
                 "max_delay_s": 30.0,
             },
             "ledger": {
-                # Answer text is over half the bytes and this sweep does not
-                # read it; answer_chars still proves answers arrived.
                 "observations": True,
-                "responses": False,
+                # The one thing that differs between the two variants.
+                "responses": responses,
                 "queue_size": 16384,
                 "batch_max": 256,
             },
@@ -160,23 +179,29 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     corpus, defaults = load_corpus()
-    total_requests = sum(count for _, count in LEVELS)
+    total_requests = sum(count for _, count in LEVELS) * len(VARIANTS)
     total_tokens = total_requests * BILLED_OUTPUT_PER_REQUEST
 
-    print(f"{'level':>6}{'requests':>10}{'sockets':>10}   file")
-    for concurrency, count in LEVELS:
-        document = build(concurrency, count, corpus, defaults)
-        path = OUT_DIR / f"{document['name']}.json"
+    for group, responses in VARIANTS.items():
+        directory = OUT_DIR / group
         if not args.plan:
-            path.write_text(
-                json.dumps(document, indent=2, ensure_ascii=False) + "\n",
-                encoding="utf-8",
-            )
-        print(f"{concurrency:>6}{count:>10}{concurrency:>10}   {path.relative_to(ROOT)}")
+            directory.mkdir(parents=True, exist_ok=True)
+        print(f"\n{group}  (responses={'on' if responses else 'off'})")
+        for concurrency, count in LEVELS:
+            document = build(concurrency, count, corpus, defaults,
+                             group=group, responses=responses)
+            path = directory / f"{document['name']}.json"
+            if not args.plan:
+                path.write_text(
+                    json.dumps(document, indent=2, ensure_ascii=False) + "\n",
+                    encoding="utf-8",
+                )
+            print(f"  {concurrency:>6} concurrent, {count:>5} requests   "
+                  f"{path.relative_to(ROOT)}")
 
     print(
-        f"\n{len(LEVELS)} levels, {total_requests:,} requests, "
-        f"~{total_tokens:,} billed output tokens, "
+        f"\n{len(VARIANTS)} variants x {len(LEVELS)} levels, "
+        f"{total_requests:,} requests, ~{total_tokens:,} billed output tokens, "
         f"~${total_tokens / 1e6 * 2.50:.2f} at list rates (unverified)"
     )
     print("Each level dry-runs first; nothing is issued without --confirm.")

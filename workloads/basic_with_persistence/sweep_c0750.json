@@ -1,6 +1,6 @@
 {
   "name": "sweep_c0750",
-  "description": "Concurrency sweep, level 750. Real GEO prompts replayed, reasoning disabled for short cheap requests, harness limits removed and retries off so any ceiling reached is a real one.",
+  "description": "Concurrency sweep, level 750, writing both streams. Real GEO prompts replayed, reasoning disabled for short cheap requests, harness limits removed and retries off so any ceiling reached is a real one.",
   "config": {
     "workers": 750,
     "run_dir": "results",
@@ -25,7 +25,7 @@
     },
     "ledger": {
       "observations": true,
-      "responses": false,
+      "responses": true,
       "queue_size": 16384,
       "batch_max": 256
     },

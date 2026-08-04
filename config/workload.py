@@ -72,13 +72,33 @@ class Workload:
     description: str | None = None
     raw_config: dict[str, Any] = field(default_factory=dict)
 
-    def results_dir(self) -> Path:
+    @property
+    def group(self) -> str:
+        """Sub-path under ``workloads/``, or empty for a workload at its root.
+
+        Lets ``results/`` mirror ``workloads/``: an experiment filed under
+        ``workloads/basic_no_persistence/`` lands in
+        ``results/basic_no_persistence/``. Without this, two variants of the
+        same sweep would collide on directory name and silently resume into
+        each other's records.
+        """
+        parts = self.path.resolve().parts
+        if "workloads" not in parts:
+            return ""
+        root = len(parts) - 1 - parts[::-1].index("workloads")
+        return "/".join(parts[root + 1 : -1])
+
+    def results_dir(self, name: str | None = None) -> Path:
         """Where this workload's results live.
 
         One directory per workload, reused across runs, so a rerun resumes
-        rather than reissuing work that has already been paid for.
+        rather than reissuing work that has already been paid for. ``name``
+        overrides the leaf while keeping the group, so ``--run`` cannot
+        accidentally drop an experiment into another group's folder.
         """
-        return Path(self.config.run_dir) / self.name
+        base = Path(self.config.run_dir)
+        leaf = name or self.name
+        return base / self.group / leaf if self.group else base / leaf
 
     @classmethod
     def load(

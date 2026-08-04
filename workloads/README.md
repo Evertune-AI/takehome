@@ -10,7 +10,14 @@ Results go to `results/<name>/`, where `<name>` is the workload's `name` field
 | File | What it is |
 |---|---|
 | `geo_sample.json` | 16 real GEO prompts across eight categories and three template shapes. A stand-in for the production corpus, and the source the sweep replays from. |
-| `sweep_c*.json` | Concurrency sweep, one file per level: 1, 10, 25, 50, 100, 250, 500, 750, 1000, 2000. |
+| `basic_no_persistence/sweep_c*.json` | Concurrency sweep, one file per level: 1, 10, 25, 50, 100, 250, 500, 750, 1000, 2000, 3000, 4000, 5000, 6000. Performance records only. |
+| `basic_with_persistence/sweep_c*.json` | The same fourteen levels, identical in every other respect, but writing the answer text too. |
+
+**`results/` mirrors this folder.** A workload at
+`workloads/<group>/<name>.json` writes to `results/<group>/<name>/`. Without
+that, the two variants of `sweep_c0250` would share one results directory and
+silently resume into each other's records — which would look like a very fast
+second run rather than a bug.
 
 ## The sweep
 
@@ -53,18 +60,20 @@ off. All sixteen returned `STOP` and `complete` — nothing truncated.
 
 ```bash
 python scripts/make_sweep.py            # regenerate the files
-python pipeline_run.py --work workloads/sweep_c0010.json            # dry run
-python pipeline_run.py --work workloads/sweep_c0010.json --confirm  # issue it
-python scripts/analyze.py results/sweep_c0010 --charts
+python pipeline_run.py --work workloads/basic_no_persistence/sweep_c0010.json
+python pipeline_run.py --work workloads/basic_no_persistence/sweep_c0010.json --confirm
+python scripts/analyze.py results/basic_no_persistence/sweep_c0010 --charts
 ```
 
 Whole sweep, smallest first so a problem surfaces cheaply:
 
 ```bash
-for f in workloads/sweep_c*.json; do
+for f in workloads/basic_no_persistence/sweep_c*.json; do
   python pipeline_run.py --work "$f" --confirm || break
 done
 ```
 
-9,200 requests total, roughly $7 at list rates. Levels above ~1000 need a
+14 levels x 2 variants = 58,400 requests, roughly $44 at list rates
+(the estimate is deliberately conservative; measured output averages ~186
+tokens against the 300 assumed). Levels above ~1000 need a
 raised descriptor limit on Linux (`ulimit -n`); Windows has no comparable cap.
