@@ -1,6 +1,6 @@
 # Gemini 2.5 Flash on Vertex — findings
 
-**Status:** in progress. Experiments are being run; §5 is where the results will land.
+**Status:** in progress. Experiments are being run; §7 is where the results will land.
 
 Companion documents: [DESIGN.md](DESIGN.md) for the reasoning behind the
 architecture, [RUNNING.md](RUNNING.md) for how to operate the harness.
@@ -85,7 +85,7 @@ a requirements conversation can start from measurements instead of intuitions.
 
 | Question I would have asked | What I assumed |
 |---|---|
-| How much aggregate capacity can we obtain, and by which route? | Initially assumed a per-project token ceiling. **This turned out to be wrong and I was able to check it** — see §4. Gemini 2.5 Flash serves from dynamic shared quota with no per-project reservation, so the question becomes whether Provisioned Throughput is warranted, which is commercial rather than technical. |
+| How much aggregate capacity can we obtain, and by which route? | Initially assumed a per-project token ceiling. **This turned out to be wrong and I was able to check it** — see §3, row 13. Gemini 2.5 Flash serves from dynamic shared quota with no per-project reservation, so the question becomes whether Provisioned Throughput is warranted, which is commercial rather than technical. |
 | How many brands × categories × prompt variants per refresh, and how often? | Unknown, so nothing in the design depends on it. The work list is an input, not a fixed shape. |
 | Is throughput shared across customers, with fairness requirements? | Single-tenant per run. Cross-customer fairness handled upstream. |
 
@@ -107,7 +107,48 @@ false.
 
 ---
 
-## 3. How the harness works
+## 3. Every ceiling between a request and an answer
+
+A request has to pass through all of these, and **the lowest one wins**. The
+point of the table is that most of them are ours, not the vendor's — and
+several are invisible unless you were watching the right counter at the time.
+
+Rows are ordered roughly by how early they bite.
+
+| # | Ceiling | Whose | Typical size | How it shows up | Where to see it |
+|---|---|---|---|---|---|
+| 1 | **Worker coroutines** | ours, configured | ~1 KB each; thousands are free | Requests sit in the queue while workers are busy | `queued_for_worker` share, `in_flight` plateaus below the pool |
+| 2 | **Admission permits** | ours, configured | whatever `regulator.max_concurrent` says | Requests wait before being issued at all | `gated_by_budget` share, `gate_delay_ms` |
+| 3 | **Token budget** | ours, configured | `token_budget_per_min` | Paced admission even with permits free | `gate_delay_ms` rising while `in_flight` is below the cap |
+| 4 | **HTTP connection pool** | ours, configured | one socket per in-flight request | Requests block acquiring a connection; concurrency plateaus at the pool size | `assert_transport_pinned` at startup; `in_flight` flat at exactly the pool number |
+| 5 | **File descriptors / handles** | OS | POSIX default 1024, raisable; Windows uses handles with no comparable cap | Connection errors **indistinguishable from vendor rejection** | `open_descriptors` in `telemetry.csv`; `verify_descriptor_headroom` warns at startup |
+| 6 | **Ephemeral ports** | OS | ~28k on Linux, ~16k on Windows, held for ~60s each by `TIME_WAIT` | Connection failures under high churn, *after* a run has been going a while | `open_descriptors` climbing; keepalive reuse is the mitigation |
+| 7 | **CPU** — TLS handshakes, JSON decode | ours | one core, and the GIL means one core is the budget for Python work | Everything slows at once; the loop stops servicing promptly | `cpu_percent` and **`loop_lag_ms`** in `telemetry.csv` |
+| 8 | **Event loop** | ours | single-threaded, cooperative | Any blocking call freezes every in-flight request | `loop_lag_ms` — the single best "it's us" signal |
+| 9 | **Memory** | ours | response buffers, queued records, held answers | Slowdown then failure | `rss_mb` |
+| 10 | **Disk IO** | ours | ledger writes | Backpressure on the write queue, then on requests | `disk_write_kb_s`, `writing` share, ledger `bytes` |
+| 11 | **Network bandwidth** | shared | responses are ~2 KB; input is tiny | Rising `upstream_ms` with no server-side cause | `upstream_ms` vs token counts — bandwidth is implausible until very high rates |
+| 12 | **DNS resolution** | shared | cached after the first lookup | A stall at the very start of a run only | Preflight probe timing |
+| 13 | **Per-project vendor quota** | Vertex | **none for this model** — measured, see §2 | Would be 429s at a fixed rate | `throttle_signals`; enumerated via `gcloud alpha services quota list` |
+| 14 | **Dynamic shared quota pool** | Vertex | regional, shared across tenants, no published figure and possibly no stable value | 429 / `RESOURCE_EXHAUSTED`, varying with time of day | `throttle_signals`, `disposition = throttled` |
+| 15 | **Model latency floor** | Vertex | ~5s measured with reasoning on, ~2s with it off | No amount of concurrency reduces it; it sets the in-flight count needed for a given rate | `upstream_ms` p50 |
+
+Three things worth drawing out:
+
+- **Ceilings 1–4 are all ours and all configured.** If a run plateaus there,
+  the number measured says nothing about Vertex. That is the failure this
+  harness is built to make impossible to commit by accident.
+- **Ceilings 5 and 6 are the dangerous ones**, because they produce connection
+  errors that look exactly like the vendor refusing us. The only defence is
+  having watched the descriptor count while it happened, which is why it is a
+  column in the telemetry series rather than a summary statistic.
+- **Ceiling 15 is why concurrency is unavoidable.** By Little's law, in-flight
+  requests = rate × latency. At a 5s latency floor, 100 requests/second needs
+  500 in flight — which walks straight back up into ceilings 4, 5 and 6.
+
+---
+
+## 4. How the harness works
 
 One process. N worker coroutines pulling from a shared queue. Each worker
 takes an item, asks admission control for permission, issues the request,
@@ -206,7 +247,7 @@ committed raw data with one command, and draws the figures.
 
 ---
 
-## 4. What can be tuned
+## 5. What can be tuned
 
 Everything below lives in a workload's `config` block. CLI flags override it,
 so a sweep varies one dimension without editing the experiment file.
@@ -274,6 +315,93 @@ Effective concurrency is the minimum of all three.
 
 ---
 
-## 5. Experiments
+## 6. Using the harness
+
+Two directories carry the whole workflow:
+
+```
+workloads/<name>.json   ──run──►   results/<name>/
+   the experiment                    what happened
+```
+
+**An experiment is a file in `workloads/`.** It holds its own configuration
+*and* its requests, so it fully describes a run — hand it to someone else and
+they reproduce exactly what you did, with no second file and no remembered
+flags.
+
+**Results land in `results/<name>/`**, where `<name>` is the workload's `name`
+field, defaulting to its filename. One folder per workload, reused across runs
+so a rerun resumes rather than paying twice:
+
+```
+results/geo_sample/
+  observations-0.jsonl   one line per request: outcome, timings, tokens
+  responses-0.jsonl      one line per request: the answer text
+  telemetry.csv          one row per second: CPU, RSS, descriptors, disk,
+                         loop lag, req/s, tokens/s, in-flight
+  run.json               config snapshot, environment, run report
+  charts/                PNGs, once you ask for them
+```
+
+### The commands
+
+```bash
+# 1. See what a run would do and what it would cost. Issues nothing.
+python pipeline_run.py --work workloads/geo_sample.json
+
+# 2. Actually run it.
+python pipeline_run.py --work workloads/geo_sample.json --confirm
+
+# 3. Read the results.
+python scripts/analyze.py results/geo_sample
+
+# 4. Group by any field, and draw the figures.
+python scripts/analyze.py results/geo_sample --by template_id --charts
+```
+
+**Dry run is the default** — nothing reaches Vertex without `--confirm`. The
+dry run prints the resolved configuration, how many requests are pending after
+resume, and an estimated token and dollar cost, which is the cheapest possible
+place to notice a misconfigured experiment.
+
+### Varying one thing without editing the file
+
+CLI flags override the workload's config, so a sweep does not need seven
+edited files if you would rather not have them:
+
+```bash
+for c in 10 50 100 250 500; do
+  python pipeline_run.py --work workloads/geo_sample.json \
+      --run "sweep-c$c" --workers $c --concurrency $c --confirm
+done
+```
+
+`--run NAME` sends results to `results/NAME/` instead of the workload's own
+folder, which keeps each level separate and comparable.
+
+### Reading a result
+
+The run prints a report when it finishes, and `analyze.py` reproduces it from
+the files at any later point. The line to look at first is this one:
+
+```
+where request-seconds went
+  waiting upstream    70.2%      ← Vertex
+  queued for worker   26.7%      ← not enough workers
+  gated by budget      3.1%      ← our own admission control
+  writing              0.0%      ← the ledger
+```
+
+That is the whole diagnostic in one line: it says *which* ceiling you hit, and
+therefore which knob to move next. Cross-check it against `loop_lag_ms` in the
+telemetry — if that is high, the run was constrained by this machine and the
+latency figures describe us rather than the vendor.
+
+Full operating detail, including troubleshooting, is in
+[RUNNING.md](RUNNING.md).
+
+---
+
+## 7. Experiments
 
 *To be filled in.*
