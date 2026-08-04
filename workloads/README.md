@@ -31,23 +31,25 @@ tokens against ~867 with it on). That is the point: it puts *concurrency*
 under test rather than token throughput. **These runs do not describe
 production latency or cost**, and are not meant to.
 
-The output cap is 1056 tokens, sized from a smoke test rather than from the
-mean. Most answers land at 144–206 tokens, but head-to-head comparison prompts
-run far longer: a 428 cap clipped 10% of a 10-request sample, every one of them
-that template.
+**No output cap is sent at all** (`max_output_tokens: -1`), so the model's own
+maximum applies and nothing is truncated by our configuration. Our cap must not
+be one of the ceilings under test — a `MAX_TOKENS` coming back should mean the
+vendor's limit, not a number we picked.
 
-**The failures would have been ours, not the vendor's.** A sweep run that way
-reports ~90% completion at every level, and anyone reading it concludes Vertex
-refused a tenth of the traffic. That is exactly the confusion this harness
-exists to prevent, so it is worth a smoke test before every sweep.
+This was found by smoke-testing before spending anything. A 428-token cap
+clipped 10% of a 10-request sample, every one a head-to-head comparison prompt.
+The sweep would then have reported ~90% completion at every level and read as
+Vertex refusing a tenth of the traffic. Natural lengths with no cap, measured:
 
-Truncation also cuts generation short, which in principle flatters latency.
-Measured here it did not: the same prompt returned in 3,678ms clipped at 428
-tokens against 3,657ms complete at 1,056 — noise, because the answer only
-wanted 466. The effect scales with how far below the natural length the cap
-sits, and becomes large when the gap is: a 50-token cap against an answer
-wanting ~867 returned in 799ms against 7,368ms. Worth knowing about, not worth
-worrying about at this magnitude.
+| template | n | min | mean | max |
+|---|---|---|---|---|
+| `attribute-leader-v1` | 4 | 74 | 100 | 138 |
+| `head-to-head-v1` | 4 | 185 | **312** | **466** |
+| `top5-by-category-v1` | 8 | 144 | 165 | 187 |
+| all | 16 | 74 | 186 | 466 |
+
+Comparison prompts run roughly twice as long as the others even with reasoning
+off. All sixteen returned `STOP` and `complete` — nothing truncated.
 
 ```bash
 python scripts/make_sweep.py            # regenerate the files

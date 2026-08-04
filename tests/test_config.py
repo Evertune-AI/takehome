@@ -327,3 +327,63 @@ class TestUnboundedThinking:
         from config.workload import Workload
 
         assert Workload.load("workloads/geo_sample.json", env={}).config.warnings() == []
+
+
+class TestUnboundedOutputCap:
+    """-1 sends no cap, leaving the model's own maximum in force.
+
+    A ceiling search must not have our cap among the ceilings under test: a
+    MAX_TOKENS that comes back should be the vendor's limit, not a number we
+    picked.
+    """
+
+    def test_negative_means_send_nothing(self):
+        config = RunConfig.from_mapping(
+            {"profiles": {"x": {"max_output_tokens": -1}}}, env={}
+        )
+        assert config.profile("x").max_output_tokens is None
+
+    def test_the_field_is_then_absent_from_the_request(self):
+        from llm.gemini.provider import Gemini
+
+        config = RunConfig.from_mapping(
+            {"profiles": {"x": {"thinking_budget": 0, "max_output_tokens": -1}}}, env={}
+        )
+        provider = Gemini(client=object(), verify_transport=False)
+        sent = provider._build_config(None, config.profile("x")).model_dump(
+            exclude_none=True
+        )
+        assert "max_output_tokens" not in sent
+
+    def test_a_positive_cap_is_still_sent(self):
+        from llm.gemini.provider import Gemini
+
+        config = RunConfig.from_mapping(
+            {"profiles": {"x": {"max_output_tokens": 4096}}}, env={}
+        )
+        provider = Gemini(client=object(), verify_transport=False)
+        sent = provider._build_config(None, config.profile("x")).model_dump(
+            exclude_none=True
+        )
+        assert sent["max_output_tokens"] == 4096
+
+    def test_omitting_it_still_derives_from_the_thinking_budget(self):
+        config = RunConfig.from_mapping(
+            {"profiles": {"x": {"thinking_budget": 1024}}}, env={}
+        )
+        assert config.profile("x").max_output_tokens == 600 + 1024 + 256
+
+    def test_an_explicit_unbounded_cap_silences_the_thinking_warning(self):
+        # Unbounded thinking with an unbounded cap is a deliberate pairing,
+        # not the derived-cap trap.
+        config = RunConfig.from_mapping(
+            {"profiles": {"x": {"thinking_budget": -1, "max_output_tokens": -1}}},
+            env={},
+        )
+        assert config.warnings() == []
+
+    def test_the_sweep_workloads_send_no_cap(self):
+        from config.workload import Workload
+
+        workload = Workload.load("workloads/sweep_c0100.json", env={})
+        assert workload.config.profile("short").max_output_tokens is None

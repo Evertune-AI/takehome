@@ -121,20 +121,18 @@ def build(concurrency: int, count: int, corpus: list[dict], defaults: dict) -> d
             },
             "profiles": {
                 "short": {
+                    # Reasoning off: makes each request short and cheap, which
+                    # puts *concurrency* under test rather than token
+                    # throughput. These runs do not describe production.
                     "thinking_budget": 0,
-                    # Sized from a smoke test, not from the mean. Most answers
-                    # land at 144-206 tokens, but head-to-head comparison
-                    # prompts run far longer -- a 428 cap clipped 10% of a
-                    # 10-request sample, all of them that template. The run
-                    # would then report ~90% completion at every level and read
-                    # as Vertex refusing a tenth of the traffic, when the cap
-                    # was mine. (Truncation also shortens generation, but
-                    # measured here that was noise -- 3678ms clipped against
-                    # 3657ms complete, because the answer only wanted 466
-                    # tokens. It matters when the gap is wide: a 50-token cap
-                    # against an answer wanting ~867 returned 9x faster.)
-                    "projected_output_tokens": 800,
-                    "output_margin_tokens": 256,
+                    # No cap at all. Our own limit must not be one of the
+                    # ceilings under test -- a 428-token cap clipped 10% of a
+                    # smoke sample, all of them head-to-head comparison
+                    # prompts, and the sweep would then have reported ~90%
+                    # completion at every level and read as Vertex refusing a
+                    # tenth of the traffic. Unset, any MAX_TOKENS that comes
+                    # back is genuinely the model's limit.
+                    "max_output_tokens": -1,
                     "min_expected_chars": 16,
                     "temperature": 0.0,
                 }

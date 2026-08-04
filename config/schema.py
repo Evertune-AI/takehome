@@ -64,6 +64,10 @@ class ProfileConfig:
     #: Sets the output cap directly instead of deriving it from the thinking
     #: budget. Required when thinking is unbounded, because the derivation then
     #: has no budget to draw headroom from -- see RequestProfile and warnings().
+    #: **-1 sends no cap at all**, leaving the model's own maximum in force.
+    #: That is what a ceiling search wants: our cap must not be one of the
+    #: ceilings under test, and any MAX_TOKENS that comes back is then the
+    #: vendor's limit rather than a number we picked.
     max_output_tokens: int | None = None
 
     @property

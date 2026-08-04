@@ -32,8 +32,7 @@
     "profiles": {
       "short": {
         "thinking_budget": 0,
-        "projected_output_tokens": 800,
-        "output_margin_tokens": 256,
+        "max_output_tokens": -1,
         "min_expected_chars": 16,
         "temperature": 0.0
       }

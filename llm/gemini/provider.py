@@ -80,10 +80,12 @@ class RequestProfile:
     temperature: float = 0.0
     #: Sets the cap directly instead of deriving it. The only way to say
     #: "think as long as you like, and still leave room for an answer".
+    #: Negative means **send no cap at all**, so the model's own maximum
+    #: applies and nothing is truncated by our configuration.
     max_output_tokens_override: int | None = None
 
     @property
-    def max_output_tokens(self) -> int:
+    def max_output_tokens(self) -> int | None:
         """Output cap sized to hold reasoning *and* the answer.
 
         This is the mitigation for DESIGN.md 6.2. Reasoning tokens are drawn
@@ -101,6 +103,12 @@ class RequestProfile:
         and was billed for them. ``RunConfig.warnings`` flags the combination.
         """
         if self.max_output_tokens_override is not None:
+            # Negative: omit the field entirely. Any MAX_TOKENS that then
+            # comes back is the model's own limit rather than ours, which is
+            # what a ceiling search wants -- our cap must not be one of the
+            # ceilings under test.
+            if self.max_output_tokens_override < 0:
+                return None
             return self.max_output_tokens_override
         return (
             self.projected_output_tokens
