@@ -135,7 +135,13 @@ So the honest summary is that we found the edge of Vertex's tolerance rather tha
 
 **Memory isn't a constraint yet**, though it does grow steadily: 122MB at concurrency 1, 169MB at 250, 364MB at 2,000 and 435MB at 6,000. That works out to roughly 52KB per in-flight request at the top end, so even 20,000 concurrent would fit comfortably in this machine's 32GB, which means memory won't be what stops a single process.
 
-**Per-level detail** is in `results/sweep_c*/charts/`, where each of the fourteen levels has a six-panel time series, latency and token distributions, a composition breakdown and a per-template comparison. The 6,000 series is the most instructive one to look at, with CPU flat at 100% for the whole run and loop lag sawtoothing between 1ms and 2.6s as batches of responses arrive faster than one core can decode them.
+**Throughput at high concurrency isn't steady, it's a sawtooth.** This is the thing I didn't expect and the summary table completely hides, since an average of 47 req/s sounds like a system doing 47 req/s. The c6000 time series shows what's actually happening:
+
+![c6000 time series](results/basic_no_persistence/sweep_c6000/charts/timeseries.png)
+
+Completed requests per second swings between near zero and 160 rather than settling anywhere, and event loop lag sawtooths between about 2ms and 2.6s with a peak every ten seconds or so. Process CPU meanwhile sits flat at 100% for the entire run, so the core is busy the whole time even during the troughs. In-flight decays smoothly, which is the burst-and-drain problem from §4.1 rather than anything to do with the oscillation. My guess is that responses arrive in waves faster than one core can decode them, and item 5 of §4.5 is about confirming that and finding out whether smoothing it changes the ceiling.
+
+**There are more charts than I've used here.** Every level has its own folder under `results/sweep_c*/charts/` with a six-panel time series, latency and token distributions, a composition breakdown and a per-template comparison, and all of it regenerates from the committed raw data with `python scripts/analyze.py results/<run> --charts`. I've pulled out the figures that make the argument, but there's a good deal more in there worth looking at than I've put in this document.
 
 ### 4.3 The number
 
@@ -145,7 +151,9 @@ So the honest summary is that we found the edge of Vertex's tolerance rather tha
 
 Everything above that concurrency is a worse deal on every axis. It's also worth being clear that this is a statement about our client rather than about Vertex, since the first vendor refusal only appeared at 3,000 concurrent, which is twelve times higher, and even there it was 0.06%. Given that one process only uses one of 24 cores, the arithmetic actually worth testing is whether N processes reach N × 53 req/s, and nothing in the sweep gives me a reason to expect Vertex to be what stops that before somewhere north of 3,000 concurrent.
 
-There are two caveats on the number itself. The first is that it was taken with reasoning disabled, so it doesn't describe production: reasoning costs 3.4× the latency and 4.6× the tokens, which would roughly cut the request rate for the same token throughput. The second is that it's one sample at one time of day, and under dynamic shared quota regional contention varies, so this is better treated as a reading than as a constant.
+There are three caveats on the number itself. The first is that it was taken with reasoning disabled, and I never established whether that matches production or not. Gemini 2.5 Flash has thinking on by default so it's what you get unless you turn it off, but nothing in the brief says whether this workload wants it, and I didn't test whether a brand-ranking answer is any better for having it. It matters either way, because reasoning costs 3.4× the latency and 4.6× the tokens on this profile, so if production does want it on then the request rate drops considerably for the same token throughput. The second caveat is that it's one sample at one time of day, and under dynamic shared quota regional contention varies, so this is better treated as a reading than as a constant.
+
+The third is about duration, and it's the one I'd want to fix first. The entire campaign was 29,200 requests, which at the few hundred requests/second I assumed for production works out to roughly 97 seconds of traffic. The top levels are worse than that average suggests, since concurrency 6,000 only issued 6,500 requests and spent 15% of the run at saturation. So what this number describes is behaviour over seconds rather than over hours, and nothing here ran long enough to surface the things that only appear with time: connection pool churn, memory creep, or contention in the shared quota pool shifting under sustained draw.
 
 ### 4.4 Does persisting the answers cost anything?
 
@@ -169,88 +177,77 @@ The two live in `workloads/basic_no_persistence/` and `workloads/basic_with_pers
 
 ### 4.5 What I would do next
 
-These are ordered by what I'd actually do first, which isn't the same as ordering them by ambition. The first item is cheap and might make the fourth one unnecessary.
+Split into the ones that would change the conclusion and the ones that would
+just tidy it up.
 
-1. **Profile the core before spending anything on getting more of them.**
-   Something is consuming a full core at around 50 req/s and I don't know what
-   it is. I ruled out the obvious candidate by measuring it: response
-   deserialisation costs 0.018ms each, of which SDK model validation is 87%
-   and raw JSON parsing the rest, and that works out to 54,000 responses per
-   second on one core. That's three orders of magnitude of headroom, so it
-   isn't parsing.
+#### The big ones
 
-   The remaining suspects are all connection-related, and two configuration
-   findings point the same way. The first is that `h2` isn't installed, so
-   httpx is running HTTP/1.1 and opening one TCP connection per concurrent
-   request, meaning 6,000 sockets and 6,000 TLS handshakes at the top level
-   where HTTP/2 would have multiplexed them over a handful. The second is that
-   `keepalive_expiry` is still httpx's 5 second default, because I sized
-   `max_keepalive_connections` from config but never touched the expiry, so
-   any loop stall longer than five seconds expires a wave of idle connections
-   that then all re-handshake together. The roughly 7 second period I saw in
-   the network bursts is consistent with that.
+1. **Run two processes.** The cheapest test of the whole conclusion. One
+   process pins a core at concurrency 500 while Vertex still isn't
+   complaining, so if two get near double the rate then the ceiling is ours
+   and scaling out is the answer. The architecture is already shaped for it,
+   since `lane_id` is on every record, the ledger writes one file per lane,
+   and resume and analysis both glob across lanes. What's missing is a
+   coordinator to spawn the processes, split the work list and divide the
+   budget.
 
-   Half an hour with `py-spy` or `cProfile` on a concurrency-500 run would
-   settle it, and both of the possible outcomes are worth knowing:
+2. **Find the real knee, at higher resolution.** The sweep jumps from 250 to
+   500, so 250 isn't a measured knee, it's just the highest level I happened
+   to test that stayed healthy. Stepping through 250, 260, 270 and so on would
+   find where throughput actually stops rising. Then I'd check whether that
+   per-process figure survives multiple processes: if it does then capacity
+   planning is multiplication, and if it doesn't then there's a shared
+   resource I haven't found.
 
-   - If TLS and connection setup turn out to dominate, then `pip install h2`
-     plus a longer keepalive expiry might raise the single-core ceiling
-     substantially, for an afternoon's work rather than a week's. It would
-     invalidate every capacity number here since a different transport is a
-     different experiment, so the sweep would need re-running, but that's
-     cheap.
-   - If it turns out to be something else, then at least the multi-process
-     work in item 4 is being done for a measured reason rather than a
-     plausible one.
+3. **Size the process count for 60-70% machine CPU.** A run uses one core out
+   of 24, which is about 4% of the machine. 60-70% leaves headroom for bursts
+   without wasting the box, and that's roughly 15 to 17 processes if one
+   process really does pin one core. Telemetry samples
+   `psutil.Process(os.getpid())` so `cpu_percent` is process-only, which means
+   holding a machine-level target needs system-wide CPU recorded alongside it.
 
-   Building out a process pool and only then discovering that a one-line
-   config change would have done it is the specific mistake this step exists
-   to avoid.
+4. **Settle whether production wants reasoning on.** Everything here was
+   measured with it off, and I don't actually know that production wants it
+   on, since Gemini 2.5 Flash just enables thinking by default and the brief
+   says nothing either way. Running the same prompt set twice and comparing on
+   answer quality would settle it. Worth doing early because reasoning was
+   76-81% of billed output: if quality is the same then production runs it off
+   and these numbers stand, and if it isn't then the rate drops by roughly the
+   3.4× latency cost and everything needs redoing.
 
-2. **Interleave A/B experiments instead of running each arm end to end.** The
-   9% vendor-side drift I measured between the two persistence campaigns
-   (§4.4) is larger than most of the effects that would be worth testing, so
-   running all of one arm and then all of the other confounds the variable
-   with time. Alternating at each level costs nothing and would make every
-   future comparison sound.
+5. **Work out what causes the sawtooth, and whether smoothing it helps.**
+   Throughput oscillates rather than settling (§4.2), and a smooth 50 req/s
+   and a bursty average of 50 req/s are not the same system to plan against.
+   Two config findings point at a likely cause: `h2` isn't installed, so httpx
+   runs HTTP/1.1 and opens one connection per concurrent request, and
+   `keepalive_expiry` is still httpx's 5 second default, so any stall longer
+   than five seconds expires a wave of idle connections that then re-handshake
+   together. Half an hour with `py-spy` on a concurrency-500 run would confirm
+   it. I've already ruled out the obvious candidate, since response
+   deserialisation costs 0.018ms each, which is 54,000 responses per second on
+   one core. If it is connection churn then `pip install h2` and a longer
+   expiry might raise the ceiling for an afternoon's work.
 
-3. **Report the saturated-window rate rather than the whole-run average.** The
-   headline currently understates itself, because `throughput_rps` divides by
-   total duration and that includes ramp-up and drain. At concurrency 250 that
-   dilutes roughly 109 req/s down to the 52.9 I reported, which is a factor of
-   two. Little's law (250 ÷ 1.607s ≈ 156 req/s) and the observed 165.7 peak
-   both corroborate the higher figure. This is a few lines in `compare.py`,
-   and it should be done together with item 6 rather than instead of it, since
-   a better statistic over a run that never sustained anything still isn't a
-   sustained rate.
+6. **Push the load 2-3× if Vertex still isn't the limit.** By this point I'd
+   know my real client capacity, and if Vertex is still refusing only 0.07%
+   then the next step is to push much harder and find where it genuinely says
+   stop. This also fixes the steady-state problem, since the top levels issue
+   barely more requests than their concurrency: c6000 issued 6,500 and spent
+   15% of the run saturated. I'd want roughly 10× concurrency per level, or
+   the arrival-rate driver I deferred.
 
-4. **Multi-process.** I deferred this until there was evidence for it and the
-   evidence is now in. One process saturates a core at concurrency 500 while
-   Vertex still isn't complaining, so the question of whether N processes can
-   reach N× the rate is both answerable and high value. The architecture is
-   already shaped for it, since `lane_id` is on every record, the ledger
-   writes one file per lane, and both resume and analysis already glob across
-   lanes. What's missing is a coordinator to spawn the processes, split the
-   work list, divide the token budget and aggregate progress. Worth doing
-   after item 1 rather than before it.
+#### The nitpicks
 
-5. **Repeat the measurements at several times of day.** Under dynamic shared
-   quota a ceiling measured once is a sample, and every number here was taken
-   within a single window.
+7. **Repeat at several times of day.** Under dynamic shared quota a ceiling
+   measured once is a sample, and everything here came from one window. The 9%
+   drift between the two persistence campaigns is evidence that the window
+   matters.
 
-6. **Give each level enough requests to actually reach a steady state.** The
-   top levels issued barely more requests than their concurrency, so what they
-   measured was burst absorption rather than a sustained rate. 10× concurrency
-   per level would fix it at proportionate cost, or the arrival-rate driver
-   would, since that imposes a rate rather than a queue depth.
+8. **Interleave A/B arms instead of running each end to end.** That same 9%
+   drift is larger than most effects worth testing, and alternating at each
+   level costs nothing.
 
-7. **Push past 6,000 to find where Vertex actually says stop.** We found the
-   edge of its tolerance at 0.07% refusals and non-monotonic, but not its
-   limit, and even reaching that required driving our own client 36× past
-   healthy. Doing this properly needs item 4 first, because what's needed is
-   more client capacity rather than more concurrency on one core.
-
-8. **Re-run everything with reasoning on**, since that's what production would
-   do, to get a rate that can actually be planned against. Everything above
-   was measured with it off, so none of these numbers describe the production
-   workload.
+9. **Report the saturated-window rate rather than the whole-run average.**
+   `throughput_rps` divides by total duration including ramp and drain, which
+   dilutes roughly 109 req/s down to the 52.9 I reported at concurrency 250.
+   A few lines in `compare.py`, though it only means much once item 6 is done.

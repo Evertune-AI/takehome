@@ -116,8 +116,9 @@ class RequestProfile:
         )
 
 
-#: Reasoning on, matching production. Benchmarks taken with it off do not
-#: describe production behaviour: it moves latency and cost by roughly an
+#: Reasoning on, which is the model's own default -- not a measured claim
+#: about what this workload needs, which is untested. Benchmarks taken with it
+#: off describe a different profile: it moves latency and cost by roughly an
 #: order of magnitude.
 BRAND_RANKING = RequestProfile(
     name="brand_ranking",
