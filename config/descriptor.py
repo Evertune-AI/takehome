@@ -37,9 +37,17 @@ def utc_now() -> str:
 
 
 def new_batch_id() -> str:
-    """Timestamp plus entropy: sortable, and unique across same-second runs."""
+    """Timestamp plus entropy: sortable, and unique across same-second runs.
+
+    Four bytes, not two. Two gives 65,536 suffixes, which sounds ample until
+    the birthday bound is applied: 50 runs starting within one second collide
+    about 2% of the time, measured. A sweep launching runs back to back is
+    exactly that shape, and the cost of a collision is two experiments sharing
+    a batch_id and their records being silently conflated. Four bytes puts the
+    same figure near one in three million.
+    """
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return f"{stamp}-{os.urandom(2).hex()}"
+    return f"{stamp}-{os.urandom(4).hex()}"
 
 
 def _package_version(name: str) -> str | None:

@@ -211,8 +211,12 @@ class TestRunDescriptor:
         assert loaded["duration_s"] is not None
 
     def test_batch_ids_are_sortable_and_unique(self):
-        ids = {new_batch_id() for _ in range(50)}
-        assert len(ids) == 50
+        # 500, not 50: at two bytes of entropy this test failed roughly 2% of
+        # runs, which is how the thin suffix was found. A sweep launching runs
+        # back to back is the same shape, and a collision there conflates two
+        # experiments' records without saying so.
+        ids = {new_batch_id() for _ in range(500)}
+        assert len(ids) == 500
         assert sorted(ids) == sorted(ids, key=str)
 
 
