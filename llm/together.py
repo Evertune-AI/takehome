@@ -9,18 +9,15 @@ class Together(LLM):
         self.__client = AsyncTogether(api_key=os.getenv("TOGETHER_API_KEY"))
         self.__model = os.getenv("TOGETHER_MODEL")
 
-    def parallelism(self):
-        return 100
-
-    async def ask_generic_question(self, system_prompt: str, question: str, temperature: float) -> LLM.SimpleResponse:
+    async def ask_generic_question(self, simple_request: LLM.SimpleRequest) -> LLM.SimpleResponse:
         response = await self.__client.chat.completions.create(
             model=self.__model,
             messages=[
-                MessageChatCompletionUserMessageParam(role="user", content=question),
-                MessageChatCompletionSystemMessageParam(role="system", content=system_prompt),
+                MessageChatCompletionUserMessageParam(role="user", content=simple_request.question),
+                MessageChatCompletionSystemMessageParam(role="system", content=simple_request.system_prompt),
             ],
             logprobs=1,
-            temperature=temperature,
+            temperature=simple_request.temperature,
         )
 
         return LLM.SimpleResponse(
