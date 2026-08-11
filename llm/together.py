@@ -7,7 +7,10 @@ from llm import LLM
 class Together(LLM):
     def __init__(self):
         self.__client = AsyncTogether(api_key=os.getenv("TOGETHER_API_KEY"))
-        self.__model = os.getenv("TOGETHER_MODEL")
+        model = os.getenv("TOGETHER_MODEL")
+        if not model:
+            raise ValueError("TOGETHER_MODEL environment variable must be set")
+        self.__model = model
 
     def parallelism(self):
         return 100
@@ -23,8 +26,19 @@ class Together(LLM):
             temperature=temperature,
         )
 
+        message = response.choices[0].message
+        if message is None or message.content is None:
+            raise ValueError("No content generated")
+
+        if response.usage is None:
+            return LLM.SimpleResponse(
+                answer=message.content,
+                input_tokens=-1,
+                output_tokens=-1,
+            )
+
         return LLM.SimpleResponse(
-            answer=response.choices[0].message.content,
+            answer=message.content,
             input_tokens=response.usage.prompt_tokens,
             output_tokens=response.usage.completion_tokens,
         )
