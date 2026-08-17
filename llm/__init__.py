@@ -1,7 +1,11 @@
 from .llm import LLM
+from .gemini import Gemini, GeminiResponseError, GeminiUsageMetadataError
 from .together import Together
 
 __all__ = [
-    'LLM',
-    'Together'
+    "Gemini",
+    "GeminiResponseError",
+    "GeminiUsageMetadataError",
+    "LLM",
+    "Together",
 ]
