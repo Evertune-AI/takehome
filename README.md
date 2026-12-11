@@ -8,7 +8,7 @@ Develop and run the exercise locally. We will provide your individual OpenRouter
 
 - API base URL: `https://openrouter.ai/api/v1`
 - Authentication: your supplied key as a Bearer token. Keep it in an environment variable such as `OPENROUTER_API_KEY`, not in source control, logs, or your submission.
-- Inference allowance: **$25 total across all available models**, with no automatic reset. Contact us if access fails or you need more allowance; don't spend your own money.
+- Inference allowance: **$50 total across all available models**, with no automatic reset. Contact us if access fails or you need more allowance; don't spend your own money.
 
 Available models:
 
