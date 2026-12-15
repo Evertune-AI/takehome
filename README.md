@@ -14,7 +14,6 @@ Available models:
 
 | Model | OpenRouter model ID |
 | --- | --- |
-| Google Gemini 3.8 Flash | `google/gemini-3.8-flash` |
 | OpenAI GPT-5.4 Mini | `openai/gpt-5.4-mini` |
 | Anthropic Claude Haiku 4.5 | `anthropic/claude-haiku-4.5` |
 
